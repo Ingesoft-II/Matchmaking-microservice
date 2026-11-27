@@ -43,6 +43,13 @@ public class InMemoryMatchmakingStore implements MatchmakingStore {
     }
 
     @Override
+    public List<Ticket> findAll() {
+        return tickets.values().stream()
+                .sorted(Comparator.comparing(Ticket::createdAt).reversed())
+                .toList();
+    }
+
+    @Override
     public void saveMatch(Partida partida) {
         matches.put(partida.id(), partida);
     }

@@ -117,6 +117,22 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '415':
           description: El cuerpo debe enviarse como application/json
+    get:
+      tags: [Matchmaking]
+      summary: Listar los tickets
+      description: Devuelve los tickets conocidos, ordenados del más reciente al más antiguo.
+      operationId: listTickets
+      responses:
+        '200':
+          description: Lista de tickets; puede estar vacía
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/matchmaking/tickets/arcade:
     post:
       tags: [Matchmaking]

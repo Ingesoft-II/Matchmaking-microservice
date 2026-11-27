@@ -50,6 +50,11 @@ public class MatchmakingController {
         return TicketView.from(findMatch.findMatch(party, request.mode(), request.region(), request.latencyMs()));
     }
 
+    @GetMapping("/tickets")
+    public List<TicketView> list() {
+        return getTicket.list().stream().map(TicketView::from).toList();
+    }
+
     @PostMapping("/tickets/arcade")
     @ResponseStatus(HttpStatus.CREATED)
     public TicketView enqueueArcade(@Valid @RequestBody QueueRequest request) {

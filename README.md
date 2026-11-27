@@ -18,7 +18,7 @@ En Windows usa `mvnw.cmd` en lugar de `./mvnw`.
 - Contrato OpenAPI publicado por el backend: `http://localhost:8082/openapi.yaml`
 - Salud: `/actuator/health` · Métricas Prometheus: `/actuator/prometheus`
 
-Swagger UI carga el contrato `openapi.yaml` del repositorio. El esquema `bearerAuth` está definido en el contrato, pero esta versión del microservicio no implementa autenticación; por eso las operaciones no exigen Bearer.
+Swagger UI carga el contrato `openapi.yaml` del repositorio. Las operaciones de matchmaking requieren un JWT Bearer obtenido mediante `POST /api/auth/login`; registro y login son públicos. Los roles CASUAL, COMPETITIVO y MODERADOR autorizan las operaciones según su modo.
 
 ## API mínima
 
@@ -27,6 +27,7 @@ Prefijo `/api/matchmaking`.
 | Método | Ruta | Caso de uso | Respuesta |
 |---|---|---|---|
 | `POST` | `/tickets` | `FindMatchUseCase` — encola un grupo de 1 a 5 jugadores | 201 + `TicketView` |
+| `GET` | `/tickets` | `GetTicketUseCase` — lista los tickets | 200 + `List<TicketView>` |
 | `GET` | `/tickets/{id}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketView` |
 | `DELETE` | `/tickets/{id}` | `CancelUseCase` — cancela un ticket que sigue esperando | 200 + `TicketView` |
 | `GET` | `/reconnect/{playerId}` | `ReconnectUseCase` — partida activa del jugador | 200 + `Partida` (404 si no existe) |
@@ -113,3 +114,13 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 - Jader Camilo Rodriguez Arboleda (https://github.com/JaderCamiloUNAL)
 - Juan Luis Arteaga Mantovani (https://github.com/ioannis-rz)
 - Daniel Oñate Hernandez (https://github.com/donateh)
+
+## Prototipo 2: integración y pruebas
+
+Ejecuta toda la suite desde la raíz del proyecto backend: `./mvnw test` (Windows: `mvnw.cmd test`). En una clonación limpia, el Wrapper descarga Maven y Maven resuelve las dependencias desde Maven Central, por lo que se requiere conectividad la primera vez.
+
+- **Dominio**: más de 10 casos en `TicketTest`, `PartyTest`, `TicketStateTransitionsTest`, `RankedPolicyTest`, `ArcadePolicyTest` y `RatingPolicyFactoryTest`.
+- **Servicios con dobles**: `MatchmakingUseCasesTest` usa mocks de repositorio y proveedor de rating; comprueba interacciones y que una entrada inválida no se persiste.
+- **Integración de API**: `MatchmakingApiIntegrationTest` verifica 201, 200, 400, 401, 403 y 404 con la capa web levantada. `AuthSecurityIntegrationTest` añade escenarios de autenticación, roles, validación y CORS.
+
+El almacenamiento de este prototipo es en memoria: cada ejecución limpia los tickets y las cuentas cuando se detiene el backend.

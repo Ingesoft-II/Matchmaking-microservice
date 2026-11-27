@@ -13,6 +13,7 @@ public interface MatchmakingStore {
     List<Ticket> findWaiting(GameMode mode);
     List<Ticket> findWaiting(GameMode mode, String region);
     Optional<Ticket> findById(TicketId id);
+    List<Ticket> findAll();
     void saveMatch(Partida partida);
     Optional<Partida> findActiveMatch(PlayerId playerId);
 }
