@@ -119,6 +119,14 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 
 Ejecuta toda la suite desde la raíz del proyecto backend: `./mvnw test` (Windows: `mvnw.cmd test`). En una clonación limpia, el Wrapper descarga Maven y Maven resuelve las dependencias desde Maven Central, por lo que se requiere conectividad la primera vez.
 
+Para ejecutar las pruebas con cobertura y generar el reporte HTML de JaCoCo:
+
+```bash
+./mvnw clean test jacoco:report
+```
+
+El reporte se genera en `target/site/jacoco/index.html` (también se genera automáticamente al ejecutar `./mvnw test` o `./mvnw verify`).
+
 - **Dominio**: más de 10 casos en `TicketTest`, `PartyTest`, `TicketStateTransitionsTest`, `RankedPolicyTest`, `ArcadePolicyTest` y `RatingPolicyFactoryTest`.
 - **Servicios con dobles**: `MatchmakingUseCasesTest` usa mocks de repositorio y proveedor de rating; comprueba interacciones y que una entrada inválida no se persiste.
 - **Integración de API**: `MatchmakingApiIntegrationTest` verifica 201, 200, 400, 401, 403 y 404 con la capa web levantada. `AuthSecurityIntegrationTest` añade escenarios de autenticación, roles, validación y CORS.
