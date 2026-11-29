@@ -100,13 +100,14 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 
 ## Pruebas
 
-`./mvnw verify` ejecuta más de 60 pruebas (JUnit 5, AssertJ y ArchUnit):
+`./mvnw verify` ejecuta más de 60 pruebas (JUnit 5, AssertJ y ArchUnit) y genera el reporte HTML de JaCoCo:
 
 - **Dominio**: `TicketTest`, `PartyTest`, `TicketStateTransitionsTest` (tabla completa de estados y transiciones inválidas), `RankedPolicyTest`, `ArcadePolicyTest`, `RatingPolicyFactoryTest`.
 - **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, y demuestra el **principio Abierto/Cerrado**: registra una estrategia nueva (`seasonalPolicy`) sin modificar `RunCycleService`.
 - **Servicios**: `MatchBuilderTest` (reparto 5 vs 5) y `ReconnectServiceTest` (partida activa por jugador).
 - **Adaptadores**: `CachedRatingProviderTest` (caché, expiración y tolerancia a fallo) e `InMemoryRatingProviderTest`.
 - **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out` y que los servicios del núcleo no llevan anotaciones de Spring.
+- El reporte se genera en `target/site/jacoco/index.html`
 
 ## Contribuidores
 
@@ -114,21 +115,3 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 - Jader Camilo Rodriguez Arboleda (https://github.com/JaderCamiloUNAL)
 - Juan Luis Arteaga Mantovani (https://github.com/ioannis-rz)
 - Daniel Oñate Hernandez (https://github.com/donateh)
-
-## Prototipo 2: integración y pruebas
-
-Ejecuta toda la suite desde la raíz del proyecto backend: `./mvnw test` (Windows: `mvnw.cmd test`). En una clonación limpia, el Wrapper descarga Maven y Maven resuelve las dependencias desde Maven Central, por lo que se requiere conectividad la primera vez.
-
-Para ejecutar las pruebas con cobertura y generar el reporte HTML de JaCoCo:
-
-```bash
-./mvnw clean test jacoco:report
-```
-
-El reporte se genera en `target/site/jacoco/index.html` (también se genera automáticamente al ejecutar `./mvnw test` o `./mvnw verify`).
-
-- **Dominio**: más de 10 casos en `TicketTest`, `PartyTest`, `TicketStateTransitionsTest`, `RankedPolicyTest`, `ArcadePolicyTest` y `RatingPolicyFactoryTest`.
-- **Servicios con dobles**: `MatchmakingUseCasesTest` usa mocks de repositorio y proveedor de rating; comprueba interacciones y que una entrada inválida no se persiste.
-- **Integración de API**: `MatchmakingApiIntegrationTest` verifica 201, 200, 400, 401, 403 y 404 con la capa web levantada. `AuthSecurityIntegrationTest` añade escenarios de autenticación, roles, validación y CORS.
-
-El almacenamiento de este prototipo es en memoria: cada ejecución limpia los tickets y las cuentas cuando se detiene el backend.
