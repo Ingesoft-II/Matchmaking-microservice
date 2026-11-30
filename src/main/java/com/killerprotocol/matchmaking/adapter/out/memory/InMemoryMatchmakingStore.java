@@ -9,6 +9,7 @@ import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -31,8 +32,11 @@ public class InMemoryMatchmakingStore implements MatchmakingStore {
 
     @Override
     public List<Ticket> findWaiting(GameMode mode, String region) {
+        String normalizedRegion = region == null ? null : region.trim().toLowerCase(Locale.ROOT);
         return tickets.values().stream()
-                .filter(t -> t.mode() == mode && (region == null || t.region().equals(region)) && t.estado().name().equals("WAITING"))
+                .filter(t -> t.mode() == mode
+                        && (normalizedRegion == null || t.region().equals(normalizedRegion))
+                        && t.estado().name().equals("WAITING"))
                 .sorted(Comparator.comparing(Ticket::createdAt).thenComparing(t -> t.id().value()))
                 .toList();
     }

@@ -5,6 +5,7 @@ import com.killerprotocol.matchmaking.domain.state.Waiting;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 
 public class Ticket {
 
@@ -41,7 +42,7 @@ public class Ticket {
         this.id = id;
         this.party = party;
         this.mode = mode;
-        this.region = region;
+        this.region = region.trim().toLowerCase(Locale.ROOT);
         this.latencyMs = latencyMs;
         this.createdAt = createdAt;
     }
