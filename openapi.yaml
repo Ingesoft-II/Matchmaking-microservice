@@ -214,6 +214,8 @@ paths:
                 status: MATCHED
                 rating: 1000
                 partidaId: match-456
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -233,6 +235,8 @@ paths:
                 status: CANCELLED
                 rating: 1000
                 partidaId: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -268,6 +272,8 @@ paths:
                 teamB:
                   players: [{value: player-6}, {value: player-7}, {value: player-8}, {value: player-9}, {value: player-10}]
                 createdAt: '2026-11-10T12:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /api/matchmaking/cycle:
