@@ -64,7 +64,7 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${security.cors.allowed-origins:http://localhost:8082,http://localhost:3000,http://localhost:5173,https://client.killerprotocol.com}")
+            @Value("${security.cors.allowed-origins:http://localhost:8082,http://localhost:3000,http://localhost:5173,http://localhost:5500,https://client.killerprotocol.com}")
             List<String> allowedOrigins) {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins.stream().map(String::trim).toList());
