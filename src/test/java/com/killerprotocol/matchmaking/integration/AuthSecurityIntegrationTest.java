@@ -2,6 +2,7 @@ package com.killerprotocol.matchmaking.integration;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -30,6 +31,14 @@ class AuthSecurityIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Test
+    void endpointDeSaludResponde200SinAutenticacion() throws Exception {
+        mockMvc.perform(get("/api/v1/salud"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
 
     @Test
     void endpointsExigenAutenticacionYResponden401SinToken() throws Exception {

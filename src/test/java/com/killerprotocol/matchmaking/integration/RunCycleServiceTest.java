@@ -47,6 +47,24 @@ class RunCycleServiceTest {
         assertThat(used).isTrue();
     }
 
+    @Test
+    void emparejaJugadoresDeLaMismaRegionAunqueLleguenConEspaciosOMayusculas() {
+        InMemoryMatchmakingStore store = new InMemoryMatchmakingStore();
+        List<String> regiones = List.of("sa-east", " SA-East ", "SA-EAST", "sa-east ", " sa-east");
+        for (int i = 0; i < 10; i++) {
+            PlayerId player = new PlayerId("player-region-" + i);
+            Party party = new Party(new PartyId("party-region-" + i), List.of(player));
+            String region = regiones.get(i % regiones.size());
+            Ticket ticket = new Ticket(new TicketId("ticket-region-" + i), party, GameMode.ARCADE,
+                    region, 38, CREATED);
+            store.save(ticket);
+        }
+        var partidas = service(store, (a, b, waited) -> true).runCycle();
+        assertThat(partidas).hasSize(1);
+        assertThat(partidas.getFirst().region()).isEqualTo("sa-east");
+        assertThat(store.findWaiting(GameMode.ARCADE, " SA-EAST ")).isEmpty();
+    }
+
     private RunCycleService service(InMemoryMatchmakingStore store, RatingPolicy ranked) {
         RatingPolicy arcade = (a, b, waited) -> true;
         ServerAllocator allocator = (mode, region) -> "memory://" + region + "/test";
