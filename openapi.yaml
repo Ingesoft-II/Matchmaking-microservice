@@ -13,6 +13,8 @@ tags:
     description: Registro de usuarios e inicio de sesión con JWT y Argon2
   - name: Matchmaking
     description: Operaciones de tickets, reconexión y ciclos de emparejamiento
+  - name: Salud
+    description: Verificación de servicio sin autenticación
 security:
   - bearerAuth: []
 paths:
@@ -80,6 +82,23 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/v1/salud:
+    get:
+      tags: [Salud]
+      summary: Verificar que el servicio está activo
+      description: Endpoint público de salud para contenedores y orquestadores; responde 200 sin autenticación.
+      operationId: checkHealth
+      security: []
+      responses:
+        '200':
+          description: Servicio activo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaludView'
+              example:
+                status: UP
+                timestamp: '2026-11-10T20:00:00Z'
   /api/matchmaking/tickets:
     post:
       tags: [Matchmaking]
@@ -382,6 +401,17 @@ components:
           type: integer
           format: int64
           example: 900
+    SaludView:
+      type: object
+      required: [status, timestamp]
+      properties:
+        status:
+          type: string
+          example: UP
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-11-10T20:00:00Z'
     QueueRequest:
       type: object
       required: [playerIds, region, latencyMs]
