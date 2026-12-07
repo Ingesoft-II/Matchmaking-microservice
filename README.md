@@ -20,6 +20,75 @@ En Windows usa `mvnw.cmd` en lugar de `./mvnw`.
 
 Swagger UI carga el contrato `openapi.yaml` del repositorio. Las operaciones de matchmaking requieren un JWT Bearer obtenido mediante `POST /api/auth/login`; registro y login son públicos. Los roles CASUAL, COMPETITIVO y MODERADOR autorizan las operaciones según su modo.
 
+## Ejecución con Docker Compose
+
+### Requisitos previos
+
+* Docker Engine y Docker Compose v2, o Podman con podman-compose.
+
+No es necesario instalar Java, Maven ni PostgreSQL localmente, ya que la aplicación y la base de datos se ejecutan en contenedores.
+
+### Configuración
+
+Clonar el repositorio y acceder al directorio del proyecto:
+
+```shell
+git clone <repository-url>
+cd Matchmaking-microservice
+```
+
+Crear un archivo .env en la raíz del proyecto:
+
+```shell
+DB_USER=matchmaking
+DB_PASSWORD=cambiar_esta_contraseña
+JWT_SECRET=secreto_al_menos_32_bytes
+```
+
+### Iniciar la aplicación
+
+Construir la imagen de la API e iniciar todos los servicios:
+
+``` shell 
+docker compose up -d --build
+```
+
+Para verificar el estado de los contenedores o los registros de la API:
+
+```shell 
+docker compose ps
+```
+
+``` shell
+docker compose logs -f api
+```
+
+### Acceso a la base de datos mediante Adminer
+
+Abrir http://localhost:8081 e ingresar los siguientes datos:
+
+``` shell
+Sistema: PostgreSQL
+Servidor: db
+Usuario: valor de DB_USER en .env
+Contraseña: valor de DB_PASSWORD en .env
+Base de datos: prestamos
+```
+
+### Detener la aplicación
+
+Para detener y eliminar los contenedores y la red de Compose:
+
+``` shell
+docker compose down
+```
+
+Para eliminar también el volumen de la base de datos:
+
+``` shell
+docker compose down -v
+```
+
 ## API mínima
 
 Prefijo `/api/matchmaking`.
