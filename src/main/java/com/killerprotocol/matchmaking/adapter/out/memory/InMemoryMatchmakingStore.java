@@ -13,9 +13,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import org.springframework.stereotype.Repository;
 
-@Repository
 public class InMemoryMatchmakingStore implements MatchmakingStore {
     private final ConcurrentMap<TicketId, Ticket> tickets = new ConcurrentHashMap<>();
     private final ConcurrentMap<PartidaId, Partida> matches = new ConcurrentHashMap<>();

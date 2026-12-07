@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS user_accounts (
+    player_id VARCHAR(255) PRIMARY KEY,
+    email VARCHAR(320) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(32) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+);

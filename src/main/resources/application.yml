@@ -9,6 +9,10 @@ server:
 spring:
   application:
     name: matchmaking-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/prueba}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_USER:killerprotocol}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
 
 springdoc:
   swagger-ui:

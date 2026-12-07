@@ -1,6 +1,7 @@
 package com.killerprotocol.matchmaking.domain.model;
 
 import java.time.Instant;
+import java.util.Locale;
 
 public record UserAccount(PlayerId playerId, String email, String passwordHash, Role role, Instant createdAt) {
 
@@ -20,6 +21,6 @@ public record UserAccount(PlayerId playerId, String email, String passwordHash, 
         if (createdAt == null) {
             throw new IllegalArgumentException("La fecha de creación es obligatoria.");
         }
-        email = email.trim().toLowerCase();
+        email = email.trim().toLowerCase(Locale.ROOT);
     }
 }
