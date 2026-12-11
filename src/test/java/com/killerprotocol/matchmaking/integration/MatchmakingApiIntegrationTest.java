@@ -4,7 +4,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,6 +25,8 @@ class MatchmakingApiIntegrationTest {
 
     private static final String BASE = "/api/v1/matchmaking";
     private static final String PLAYER = "p-1";
+    private static final java.util.concurrent.atomic.AtomicInteger JUGADOR =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     @Autowired
     private MockMvc http;
@@ -63,17 +64,18 @@ class MatchmakingApiIntegrationTest {
 
     @Test
     void getTicketCreadoDevuelve200() throws Exception {
+        String jugador = "p-get-" + JUGADOR.incrementAndGet();
         MvcResult created = http.perform(post(BASE + "/tickets")
-                        .header("X-Player-Id", PLAYER)
+                        .header("X-Player-Id", jugador)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
-                                """))
+                                {"members":["%s"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """.formatted(jugador)))
                 .andExpect(status().isAccepted())
                 .andReturn();
         String ticketId = json.readTree(created.getResponse().getContentAsString()).get("ticketId").asText();
 
-        http.perform(get(BASE + "/tickets/" + ticketId).header("X-Player-Id", PLAYER))
+        http.perform(get(BASE + "/tickets/" + ticketId).header("X-Player-Id", jugador))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticketId").value(ticketId))
                 .andExpect(jsonPath("$.state").value("WAITING"));
@@ -89,17 +91,18 @@ class MatchmakingApiIntegrationTest {
 
     @Test
     void deleteTicketWaitingDevuelve204() throws Exception {
+        String jugador = "p-del-" + JUGADOR.incrementAndGet();
         MvcResult created = http.perform(post(BASE + "/tickets")
-                        .header("X-Player-Id", PLAYER)
+                        .header("X-Player-Id", jugador)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
-                                """))
+                                {"members":["%s"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """.formatted(jugador)))
                 .andExpect(status().isAccepted())
                 .andReturn();
         String ticketId = json.readTree(created.getResponse().getContentAsString()).get("ticketId").asText();
 
-        http.perform(delete(BASE + "/tickets/" + ticketId).header("X-Player-Id", PLAYER))
+        http.perform(delete(BASE + "/tickets/" + ticketId).header("X-Player-Id", jugador))
                 .andExpect(status().isNoContent());
     }
 
@@ -136,7 +139,6 @@ class MatchmakingApiIntegrationTest {
 
     @Test
     void cicloInternoConTokenDevuelve200() throws Exception {
-        // El filtro de identidad no debe aplicarse a /internal; solo el token interno.
         http.perform(post("/internal/v1/matchmaking/cycle")
                         .header("X-Internal-Token", "test-internal-token"))
                 .andExpect(status().isOk())

@@ -52,7 +52,7 @@ public class MatchBuilder {
 
     private boolean compatible(Ticket candidate, List<Ticket> selected, RatingPolicy policy, Instant now) {
         for (Ticket other : selected) {
-            long waited = Math.min(candidate.waitedSec(now), other.waitedSec(now));
+            long waited = Math.max(candidate.waitedSec(now), other.waitedSec(now));
             if (!policy.canMatch(candidate, other, waited)) {
                 return false;
             }

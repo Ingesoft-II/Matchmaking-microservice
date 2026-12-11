@@ -2,6 +2,7 @@ package com.killerprotocol.matchmaking.adapter.in.web;
 
 import com.killerprotocol.matchmaking.adapter.in.web.dto.ProblemError;
 import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
+import com.killerprotocol.matchmaking.domain.exception.JugadorOcupadoException;
 import com.killerprotocol.matchmaking.domain.exception.PartidaNoActivaException;
 import com.killerprotocol.matchmaking.domain.exception.TicketConflictException;
 import com.killerprotocol.matchmaking.domain.exception.TicketNoEncontradoException;
@@ -53,7 +54,8 @@ public class ApiExceptionHandler {
                 exception.getMessage(), request);
     }
 
-    @ExceptionHandler({TransicionInvalidaException.class, TicketConflictException.class})
+    @ExceptionHandler({TransicionInvalidaException.class, TicketConflictException.class,
+            JugadorOcupadoException.class})
     public ProblemDetail conflicto(RuntimeException exception, WebRequest request) {
         return problem(HttpStatus.CONFLICT, "conflicto-de-estado", "Conflicto de estado",
                 exception.getMessage(), request);

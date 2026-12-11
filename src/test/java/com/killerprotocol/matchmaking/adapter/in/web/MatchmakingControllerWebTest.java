@@ -22,11 +22,14 @@ import com.killerprotocol.matchmaking.domain.exception.TicketConflictException;
 import com.killerprotocol.matchmaking.domain.exception.TicketNoEncontradoException;
 import com.killerprotocol.matchmaking.domain.exception.TransicionInvalidaException;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
+import com.killerprotocol.matchmaking.domain.model.Jugador;
 import com.killerprotocol.matchmaking.domain.model.Party;
 import com.killerprotocol.matchmaking.domain.model.PartyId;
 import com.killerprotocol.matchmaking.domain.model.Partida;
 import com.killerprotocol.matchmaking.domain.model.PartidaId;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
+import com.killerprotocol.matchmaking.domain.model.ReglasAntiCheat;
+import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.model.Team;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
@@ -78,6 +81,18 @@ class MatchmakingControllerWebTest {
                 Instant.parse("2026-12-11T10:00:00Z"));
     }
 
+    private List<Jugador> equipoA() {
+        return List.of(new Jugador(new PlayerId("p-1"), 1000), new Jugador(new PlayerId("p-2"), 1000),
+                new Jugador(new PlayerId("p-3"), 1000), new Jugador(new PlayerId("p-4"), 1000),
+                new Jugador(new PlayerId("p-5"), 1000));
+    }
+
+    private List<Jugador> equipoB() {
+        return List.of(new Jugador(new PlayerId("p-6"), 1000), new Jugador(new PlayerId("p-7"), 1000),
+                new Jugador(new PlayerId("p-8"), 1000), new Jugador(new PlayerId("p-9"), 1000),
+                new Jugador(new PlayerId("p-10"), 1000));
+    }
+
     @Test
     void postTicketsSinIdentidadDevuelve401ProblemJson() throws Exception {
         http.perform(post(BASE + "/tickets")
@@ -93,7 +108,7 @@ class MatchmakingControllerWebTest {
 
     @Test
     void postTicketsDevuelve202ConTicketWaiting() throws Exception {
-        when(findMatch.findMatch(any(Party.class), eq(GameMode.RANKED), eq("sa-east"), eq(38)))
+        when(findMatch.findMatch(any(PlayerId.class), any(Party.class), eq(GameMode.RANKED), eq("sa-east"), eq(38)))
                 .thenReturn(ticketWaiting);
 
         http.perform(post(BASE + "/tickets")
@@ -143,7 +158,7 @@ class MatchmakingControllerWebTest {
 
     @Test
     void getTicketExistenteDevuelve200() throws Exception {
-        when(getTicket.get(new TicketId("t-1"))).thenReturn(ticketWaiting);
+        when(getTicket.get(new TicketId("t-1"), new PlayerId(PLAYER_ID))).thenReturn(ticketWaiting);
 
         http.perform(get(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isOk())
@@ -153,7 +168,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void getTicketInexistenteDevuelve404ProblemJson() throws Exception {
-        when(getTicket.get(new TicketId("nope"))).thenThrow(new TicketNoEncontradoException("nope"));
+        when(getTicket.get(new TicketId("nope"), new PlayerId(PLAYER_ID)))
+                .thenThrow(new TicketNoEncontradoException("nope"));
 
         http.perform(get(BASE + "/tickets/nope").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isNotFound())
@@ -164,7 +180,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void getTicketAjenoDevuelve403ProblemJson() throws Exception {
-        when(getTicket.get(new TicketId("t-1"))).thenThrow(new AccesoDenegadoException("Ticket ajeno"));
+        when(getTicket.get(new TicketId("t-1"), new PlayerId(PLAYER_ID)))
+                .thenThrow(new AccesoDenegadoException("Ticket ajeno"));
 
         http.perform(get(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isForbidden())
@@ -181,7 +198,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void deleteTicketInexistenteDevuelve404ProblemJson() throws Exception {
-        doThrow(new TicketNoEncontradoException("nope")).when(cancel).cancel(new TicketId("nope"));
+        doThrow(new TicketNoEncontradoException("nope"))
+                .when(cancel).cancel(new TicketId("nope"), new PlayerId(PLAYER_ID));
 
         http.perform(delete(BASE + "/tickets/nope").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isNotFound())
@@ -191,7 +209,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void deleteTicketYaEmparejadoDevuelve409ProblemJson() throws Exception {
-        doThrow(new TransicionInvalidaException("MATCHED", "cancelar")).when(cancel).cancel(new TicketId("t-2"));
+        doThrow(new TransicionInvalidaException("MATCHED", "cancelar"))
+                .when(cancel).cancel(new TicketId("t-2"), new PlayerId(PLAYER_ID));
 
         http.perform(delete(BASE + "/tickets/t-2").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isConflict())
@@ -202,7 +221,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void deleteTicketConConflictoDeVersionDevuelve409ProblemJson() throws Exception {
-        doThrow(new TicketConflictException("Versión desactualizada")).when(cancel).cancel(new TicketId("t-1"));
+        doThrow(new TicketConflictException("Versión desactualizada"))
+                .when(cancel).cancel(new TicketId("t-1"), new PlayerId(PLAYER_ID));
 
         http.perform(delete(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isConflict())
@@ -212,7 +232,8 @@ class MatchmakingControllerWebTest {
 
     @Test
     void deleteTicketAjenoDevuelve403ProblemJson() throws Exception {
-        doThrow(new AccesoDenegadoException("Ticket ajeno")).when(cancel).cancel(new TicketId("t-1"));
+        doThrow(new AccesoDenegadoException("Ticket ajeno"))
+                .when(cancel).cancel(new TicketId("t-1"), new PlayerId(PLAYER_ID));
 
         http.perform(delete(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isForbidden())
@@ -223,11 +244,8 @@ class MatchmakingControllerWebTest {
     @Test
     void activeMatchConPartidaDevuelve200() throws Exception {
         Partida partida = new Partida(new PartidaId("m-77"), GameMode.RANKED, "Bunker", "sa-east",
-                "memory://sa-east/ranked/1",
-                new Team(List.of(new PlayerId("p-1"), new PlayerId("p-2"), new PlayerId("p-3"),
-                        new PlayerId("p-4"), new PlayerId("p-5"))),
-                new Team(List.of(new PlayerId("p-6"), new PlayerId("p-7"), new PlayerId("p-8"),
-                        new PlayerId("p-9"), new PlayerId("p-10"))),
+                equipoA(), equipoB(), 128, 2400, new ReglasAntiCheat(true),
+                new ServerInfo("gs-1", "10.0.3.1", 27015, "token-1"),
                 Instant.parse("2026-12-11T10:00:00Z"));
         when(reconnect.reconnect(new PlayerId(PLAYER_ID))).thenReturn(Optional.of(partida));
 

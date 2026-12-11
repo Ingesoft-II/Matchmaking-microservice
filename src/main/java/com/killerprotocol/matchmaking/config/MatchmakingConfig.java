@@ -10,6 +10,7 @@ import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
 import com.killerprotocol.matchmaking.application.port.out.ServerAllocator;
 import com.killerprotocol.matchmaking.application.service.CancelService;
+import com.killerprotocol.matchmaking.application.service.CycleSettings;
 import com.killerprotocol.matchmaking.application.service.FindMatchService;
 import com.killerprotocol.matchmaking.application.service.GetTicketService;
 import com.killerprotocol.matchmaking.application.service.MatchBuilder;
@@ -39,8 +40,8 @@ public class MatchmakingConfig {
     }
 
     @Bean
-    CancelUseCase cancelUseCase(MatchmakingStore store) {
-        return new CancelService(store);
+    CancelUseCase cancelUseCase(MatchmakingStore store, EventPublisher events) {
+        return new CancelService(store, events);
     }
 
     @Bean
@@ -64,12 +65,46 @@ public class MatchmakingConfig {
     }
 
     @Bean
+    CycleSettings cycleSettings(
+            @Value("${matchmaking.cycle.full:false}") boolean cycleFull,
+            @Value("${matchmaking.max-wait-sec.ranked:300}") int maxWaitRanked,
+            @Value("${matchmaking.max-wait-sec.arcade:120}") int maxWaitArcade,
+            @Value("${matchmaking.rating.default:1000}") int defaultRating) {
+        return cycleFull
+                ? CycleSettings.full(maxWaitRanked, maxWaitArcade, defaultRating)
+                : CycleSettings.disabled();
+    }
+
+    @Bean
+    java.time.Clock cycleClock() {
+        return java.time.Clock.systemUTC();
+    }
+
+    @Bean
+    Map<GameMode, java.util.function.Supplier<com.killerprotocol.matchmaking.domain.builder.PartidaBuilder>>
+            partidaBuilders(PartidaBuilderFactory factory) {
+        Map<GameMode, java.util.function.Supplier<com.killerprotocol.matchmaking.domain.builder.PartidaBuilder>>
+                builders = new EnumMap<>(GameMode.class);
+        for (GameMode mode : GameMode.values()) {
+            builders.put(mode, () -> factory.create(mode));
+        }
+        return Map.copyOf(builders);
+    }
+
+    @Bean
     RunCycleUseCase runCycleUseCase(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
-                                    RatingPolicies policies, MatchBuilder matchBuilder,
-                                    PartidaBuilderFactory builderFactory,
+                                    RatingProvider ratings, RatingPolicies policies,
+                                    MatchBuilder matchBuilder, PartidaBuilderFactory builderFactory,
+                                    CycleSettings settings, java.time.Clock clock,
                                     @Value("${matchmaking.maps.ranked:Bunker,Refinery,Terminal}") List<String> rankedMaps,
                                     @Value("${matchmaking.maps.arcade:Arena,Docks}") List<String> arcadeMaps) {
-        return new RunCycleService(store, servers, events, policies, matchBuilder, builderFactory, rankedMaps, arcadeMaps);
+        Map<GameMode, java.util.function.Supplier<com.killerprotocol.matchmaking.domain.builder.PartidaBuilder>>
+                builders = new EnumMap<>(GameMode.class);
+        for (GameMode mode : GameMode.values()) {
+            builders.put(mode, () -> builderFactory.create(mode));
+        }
+        return new RunCycleService(store, servers, events, ratings, policies, builders, settings, clock,
+                matchBuilder, rankedMaps, arcadeMaps);
     }
 
     @Bean

@@ -9,11 +9,22 @@ import java.util.List;
 import java.util.Optional;
 
 public interface MatchmakingStore {
+
     void save(Ticket ticket);
+
     List<Ticket> findWaiting(GameMode mode);
+
     List<Ticket> findWaiting(GameMode mode, String region);
+
     Optional<Ticket> findById(TicketId id);
+
     List<Ticket> findAll();
+
     void saveMatch(Partida partida);
+
     Optional<Partida> findActiveMatch(PlayerId playerId);
+
+    Optional<Ticket> findActiveTicketOf(PlayerId playerId);
+
+    boolean commitMatch(Partida partida, List<Ticket> tickets);
 }

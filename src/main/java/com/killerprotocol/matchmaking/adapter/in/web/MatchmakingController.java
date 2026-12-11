@@ -46,22 +46,26 @@ public class MatchmakingController {
     @PostMapping("/tickets")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public TicketResponse enqueue(@Valid @RequestBody CreateTicketRequest request, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
         Party party = new Party(new PartyId("party-" + UUID.randomUUID()),
                 request.members().stream().map(PlayerId::new).toList());
-        Ticket ticket = findMatch.findMatch(party, request.mode(), request.region(), request.latencyMs());
+        Ticket ticket = findMatch.findMatch(solicitante, party, request.mode(), request.region(),
+                request.latencyMs());
         return TicketResponse.waiting(ticket);
     }
 
     @GetMapping("/tickets/{ticketId}")
-    public TicketResponse get(@PathVariable String ticketId) {
-        Ticket ticket = getTicket.get(new TicketId(ticketId));
+    public TicketResponse get(@PathVariable String ticketId, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        Ticket ticket = getTicket.get(new TicketId(ticketId), solicitante);
         return TicketResponse.from(ticket);
     }
 
     @DeleteMapping("/tickets/{ticketId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable String ticketId) {
-        cancel.cancel(new TicketId(ticketId));
+    public void cancel(@PathVariable String ticketId, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        cancel.cancel(new TicketId(ticketId), solicitante);
     }
 
     @GetMapping("/players/me/active-match")
