@@ -52,4 +52,9 @@ class HexagonalArchitectureTest {
                     .and().doNotHaveFullyQualifiedName(
                             "com.killerprotocol.matchmaking.adapter.in.web.InternalTokenFilter")
                     .should().haveNameMatching(".*(Auth|Login|Register|Jwt|Token|Password|UserAccount|Role).*");
+
+    @ArchTest
+    static final com.tngtech.archunit.lang.ArchRule losAdaptadoresInDeMensajesNoDependenDeAdaptadoresOut =
+            noClasses().that().resideInAPackage("..adapter.in.messaging..")
+                    .should().dependOnClassesThat().resideInAPackage("..adapter.out..");
 }

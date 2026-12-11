@@ -2,6 +2,7 @@ package com.killerprotocol.matchmaking.config;
 
 import com.killerprotocol.matchmaking.application.port.in.CancelUseCase;
 import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
+import com.killerprotocol.matchmaking.application.port.in.FinishPartidaUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
 import com.killerprotocol.matchmaking.application.port.in.RunCycleUseCase;
@@ -12,6 +13,7 @@ import com.killerprotocol.matchmaking.application.port.out.ServerAllocator;
 import com.killerprotocol.matchmaking.application.service.CancelService;
 import com.killerprotocol.matchmaking.application.service.CycleSettings;
 import com.killerprotocol.matchmaking.application.service.FindMatchService;
+import com.killerprotocol.matchmaking.application.service.FinishPartidaService;
 import com.killerprotocol.matchmaking.application.service.GetTicketService;
 import com.killerprotocol.matchmaking.application.service.MatchBuilder;
 import com.killerprotocol.matchmaking.application.service.ReconnectService;
@@ -52,6 +54,11 @@ public class MatchmakingConfig {
     @Bean
     ReconnectUseCase reconnectUseCase(MatchmakingStore store) {
         return new ReconnectService(store);
+    }
+
+    @Bean
+    FinishPartidaUseCase finishPartidaUseCase(MatchmakingStore store) {
+        return new FinishPartidaService(store);
     }
 
     @Bean

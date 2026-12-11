@@ -18,6 +18,12 @@ springdoc:
 matchmaking:
   internal-token: ${INTERNAL_TOKEN:}
   cycle-delay-ms: 2000
+  events:
+    broker: ${MATCHMAKING_EVENTS_BROKER:memory}
+    max-attempts: 3
+    initial-backoff-ms: 200
+    rabbit:
+      publisher-confirms: false
   max-wait-sec:
     ranked: 300
     arcade: 120

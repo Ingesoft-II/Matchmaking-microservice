@@ -2,6 +2,7 @@ package com.killerprotocol.matchmaking.application.port.out;
 
 import com.killerprotocol.matchmaking.domain.model.GameMode;
 import com.killerprotocol.matchmaking.domain.model.Partida;
+import com.killerprotocol.matchmaking.domain.model.PartidaId;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
@@ -27,4 +28,6 @@ public interface MatchmakingStore {
     Optional<Ticket> findActiveTicketOf(PlayerId playerId);
 
     boolean commitMatch(Partida partida, List<Ticket> tickets);
+
+    void releasePartida(PartidaId partidaId, List<PlayerId> jugadores);
 }

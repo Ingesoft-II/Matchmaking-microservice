@@ -99,4 +99,9 @@ public class InMemoryMatchmakingStore implements MatchmakingStore {
             commitLock.unlock();
         }
     }
+
+    @Override
+    public void releasePartida(PartidaId partidaId, List<PlayerId> jugadores) {
+        matches.remove(partidaId);
+    }
 }
