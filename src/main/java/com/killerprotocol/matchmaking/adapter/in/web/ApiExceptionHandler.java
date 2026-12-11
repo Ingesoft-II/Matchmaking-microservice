@@ -1,9 +1,7 @@
 package com.killerprotocol.matchmaking.adapter.in.web;
 
 import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
-import com.killerprotocol.matchmaking.domain.exception.CredencialesInvalidasException;
 import com.killerprotocol.matchmaking.domain.exception.TransicionInvalidaException;
-import com.killerprotocol.matchmaking.domain.exception.UsuarioYaExisteException;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
@@ -48,12 +46,6 @@ public class ApiExceptionHandler {
         return Map.of("error", "El cuerpo debe enviarse como application/json.");
     }
 
-    @ExceptionHandler(CredencialesInvalidasException.class)
-    @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    public Map<String, String> unauthorized(CredencialesInvalidasException exception) {
-        return Map.of("error", exception.getMessage());
-    }
-
     @ExceptionHandler(AccesoDenegadoException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public Map<String, String> forbidden(AccesoDenegadoException exception) {
@@ -66,7 +58,7 @@ public class ApiExceptionHandler {
         return Map.of("error", exception.getMessage());
     }
 
-    @ExceptionHandler({TransicionInvalidaException.class, UsuarioYaExisteException.class})
+    @ExceptionHandler(TransicionInvalidaException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
     public Map<String, String> conflict(RuntimeException exception) {
         return Map.of("error", exception.getMessage());

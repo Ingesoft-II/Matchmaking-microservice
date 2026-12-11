@@ -1,13 +1,12 @@
 package com.killerprotocol.matchmaking.config;
 
-import com.killerprotocol.matchmaking.adapter.in.web.JwtAuthenticationFilter;
+import com.killerprotocol.matchmaking.adapter.in.web.PlayerIdentityFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -23,29 +22,27 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtAuthenticationFilter)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, PlayerIdentityFilter playerIdentityFilter)
             throws Exception {
         return http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint((request, response, authException) -> {
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                            response.getWriter().write("{\"error\":\"No autenticado. Se requiere un token Bearer válido.\"}");
-                        })
-                        .accessDeniedHandler((request, response, accessDeniedException) -> {
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                            response.getWriter().write("{\"error\":\"Acceso denegado. No tienes permisos suficientes para este recurso.\"}");
-                        })
+                        .authenticationEntryPoint((request, response, authException) ->
+                                writeProblem(response, HttpServletResponse.SC_UNAUTHORIZED,
+                                        "https://killerprotocol.dev/problems/identidad-requerida",
+                                        "Identidad requerida",
+                                        "La solicitud no incluye la cabecera X-Player-Id; debe ir autenticada "
+                                                + "a través del API Gateway."))
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                writeProblem(response, HttpServletResponse.SC_FORBIDDEN,
+                                        "https://killerprotocol.dev/problems/acceso-denegado",
+                                        "Acceso denegado",
+                                        "No tienes permisos suficientes para este recurso."))
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/api/auth/**",
                                 "/api/v1/salud",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
@@ -53,14 +50,22 @@ public class SecurityConfig {
                                 "/openapi.yaml",
                                 "/actuator/**"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/matchmaking/tickets/arcade").hasRole("CASUAL")
-                        .requestMatchers(HttpMethod.POST, "/api/matchmaking/tickets/ranked").hasRole("COMPETITIVO")
-                        .requestMatchers(HttpMethod.POST, "/api/matchmaking/cycle").hasRole("MODERADOR")
-                        .requestMatchers(HttpMethod.POST, "/api/matchmaking/tickets").hasAnyRole("CASUAL", "COMPETITIVO")
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(playerIdentityFilter, UsernamePasswordAuthenticationFilter.class)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
                 .build();
+    }
+
+    private void writeProblem(jakarta.servlet.http.HttpServletResponse response, int status,
+                              String type, String title, String detail) throws java.io.IOException {
+        response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.getWriter().write("""
+                {"type":"%s","title":"%s","status":%d,"detail":"%s"}
+                """.formatted(type, title, status, detail));
     }
 
     @Bean
@@ -70,7 +75,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins.stream().map(String::trim).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Player-Id", "X-Request-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

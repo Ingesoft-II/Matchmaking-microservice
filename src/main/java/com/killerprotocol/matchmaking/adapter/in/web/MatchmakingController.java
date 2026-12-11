@@ -5,7 +5,6 @@ import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
 import com.killerprotocol.matchmaking.application.port.in.RunCycleUseCase;
-import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
 import com.killerprotocol.matchmaking.domain.model.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -42,9 +41,7 @@ public class MatchmakingController {
     @PostMapping("/tickets")
     @ResponseStatus(HttpStatus.CREATED)
     public TicketView enqueue(@Valid @RequestBody FindMatchRequest request, Authentication authentication) {
-        if (request.mode() == GameMode.RANKED && !hasRole(authentication, "ROLE_COMPETITIVO")) {
-            throw new AccesoDenegadoException("Solo los jugadores competitivos pueden entrar a la cola clasificatoria.");
-        }
+        // TODO(F3)
         Party party = new Party(new PartyId("party-" + UUID.randomUUID()),
                 request.playerIds().stream().map(PlayerId::new).toList());
         return TicketView.from(findMatch.findMatch(party, request.mode(), request.region(), request.latencyMs()));
@@ -90,14 +87,6 @@ public class MatchmakingController {
     @PostMapping("/cycle")
     public List<Partida> cycle() {
         return runCycle.runCycle();
-    }
-
-    private boolean hasRole(Authentication authentication, String expectedAuthority) {
-        if (authentication == null || authentication.getAuthorities() == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(authority -> expectedAuthority.equals(authority.getAuthority()));
     }
 
     public record FindMatchRequest(@NotEmpty @Size(max = 5) List<@NotBlank String> playerIds,

@@ -44,4 +44,10 @@ class HexagonalArchitectureTest {
                     .andShould().notBeAnnotatedWith("org.springframework.stereotype.Controller")
                     .andShould().notBeAnnotatedWith("org.springframework.web.bind.annotation.RestController")
                     .allowEmptyShould(true);
+
+    @ArchTest
+    static final com.tngtech.archunit.lang.ArchRule noExistenTiposDeAutenticacionPropia =
+            noClasses().that().doNotHaveFullyQualifiedName(
+                            "com.killerprotocol.matchmaking.adapter.in.web.PlayerIdentityFilter")
+                    .should().haveNameMatching(".*(Auth|Login|Register|Jwt|Token|Password|UserAccount|Role).*");
 }
