@@ -49,5 +49,7 @@ class HexagonalArchitectureTest {
     static final com.tngtech.archunit.lang.ArchRule noExistenTiposDeAutenticacionPropia =
             noClasses().that().doNotHaveFullyQualifiedName(
                             "com.killerprotocol.matchmaking.adapter.in.web.PlayerIdentityFilter")
+                    .and().doNotHaveFullyQualifiedName(
+                            "com.killerprotocol.matchmaking.adapter.in.web.InternalTokenFilter")
                     .should().haveNameMatching(".*(Auth|Login|Register|Jwt|Token|Password|UserAccount|Role).*");
 }

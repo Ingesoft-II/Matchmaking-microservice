@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class PlayerIdentityFilterTest {
 
     private static final String QUEUE_BODY = """
-            {"playerIds":["p-1"],"region":"sa-east","latencyMs":38}
+            {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
             """;
 
     @Autowired
@@ -29,10 +29,9 @@ class PlayerIdentityFilterTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "/api/matchmaking/tickets",
-            "/api/matchmaking/tickets/abc",
-            "/api/matchmaking/reconnect/p-1",
-            "/api/matchmaking/cycle"
+            "/api/v1/matchmaking/tickets",
+            "/api/v1/matchmaking/tickets/abc",
+            "/api/v1/matchmaking/players/me/active-match"
     })
     void rutasDeApiSinPlayerIdResponden401ProblemJson(String ruta) throws Exception {
         http.perform(get(ruta))
@@ -46,7 +45,7 @@ class PlayerIdentityFilterTest {
 
     @Test
     void postDeTicketsSinPlayerIdResponden401ProblemJson() throws Exception {
-        http.perform(post("/api/matchmaking/tickets")
+        http.perform(post("/api/v1/matchmaking/tickets")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(QUEUE_BODY))
                 .andExpect(status().isUnauthorized())
@@ -56,7 +55,7 @@ class PlayerIdentityFilterTest {
 
     @Test
     void playerIdsEnBlancoResponden401ProblemJson() throws Exception {
-        http.perform(post("/api/matchmaking/tickets")
+        http.perform(post("/api/v1/matchmaking/tickets")
                         .header(PlayerIdentityFilter.PLAYER_ID_HEADER, "   ")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(QUEUE_BODY))
@@ -66,15 +65,15 @@ class PlayerIdentityFilterTest {
 
     @Test
     void conPlayerIdLaSolicitudAlControladorPasa() throws Exception {
-        String arcadeBody = """
-                {"playerIds":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+        String body = """
+                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
                 """;
-        http.perform(post("/api/matchmaking/tickets")
+        http.perform(post("/api/v1/matchmaking/tickets")
                         .header(PlayerIdentityFilter.PLAYER_ID_HEADER, "p-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(arcadeBody))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("WAITING"));
+                        .content(body))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.state").value("WAITING"));
     }
 
     @Test
@@ -89,7 +88,7 @@ class PlayerIdentityFilterTest {
 
     @Test
     void el401NoExponeTrazasInternas() throws Exception {
-        http.perform(get("/api/matchmaking/tickets"))
+        http.perform(get("/api/v1/matchmaking/tickets"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("org.springframework"))))

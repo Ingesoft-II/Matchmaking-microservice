@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
+import com.killerprotocol.matchmaking.domain.exception.TicketNoEncontradoException;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
 import com.killerprotocol.matchmaking.domain.model.Party;
 import com.killerprotocol.matchmaking.domain.model.PartyId;
@@ -17,7 +18,6 @@ import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +75,7 @@ class MatchmakingUseCasesTest {
         when(store.findById(id)).thenReturn(Optional.empty());
         GetTicketService service = new GetTicketService(store);
 
-        assertThatThrownBy(() -> service.get(id)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> service.get(id)).isInstanceOf(TicketNoEncontradoException.class);
 
         verify(store).findById(id);
     }

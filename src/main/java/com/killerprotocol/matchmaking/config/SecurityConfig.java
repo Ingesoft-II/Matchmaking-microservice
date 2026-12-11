@@ -1,6 +1,8 @@
 package com.killerprotocol.matchmaking.config;
 
+import com.killerprotocol.matchmaking.adapter.in.web.InternalTokenFilter;
 import com.killerprotocol.matchmaking.adapter.in.web.PlayerIdentityFilter;
+import com.killerprotocol.matchmaking.adapter.in.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -22,8 +24,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, PlayerIdentityFilter playerIdentityFilter)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, PlayerIdentityFilter playerIdentityFilter,
+                                                   InternalTokenFilter internalTokenFilter,
+                                                   RequestIdFilter requestIdFilter) throws Exception {
         return http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -48,10 +51,13 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
                                 "/openapi.yaml",
-                                "/actuator/**"
+                                "/actuator/**",
+                                "/internal/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(requestIdFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(internalTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(playerIdentityFilter, UsernamePasswordAuthenticationFilter.class)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)

@@ -29,7 +29,8 @@ public class PlayerIdentityFilter extends OncePerRequestFilter {
             "/swagger-ui",
             "/v3/api-docs",
             "/openapi.yaml",
-            "/actuator"
+            "/actuator",
+            "/internal/"
     );
 
     private static final Logger log = LoggerFactory.getLogger(PlayerIdentityFilter.class);

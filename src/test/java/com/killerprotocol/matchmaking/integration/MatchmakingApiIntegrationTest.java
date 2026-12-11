@@ -3,6 +3,8 @@ package com.killerprotocol.matchmaking.integration;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,63 +13,110 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "matchmaking.internal-token=test-internal-token",
+        "security.cors.allowed-origins=*"
+})
 @AutoConfigureMockMvc
 class MatchmakingApiIntegrationTest {
-    @Autowired MockMvc http;
-    @Autowired ObjectMapper json;
+
+    private static final String BASE = "/api/v1/matchmaking";
+    private static final String PLAYER = "p-1";
+
+    @Autowired
+    private MockMvc http;
+
+    @Autowired
+    private ObjectMapper json;
 
     @Test
-    void encolarArcadeConIdentidadDevuelve201() throws Exception {
-        http.perform(post("/api/matchmaking/tickets/arcade")
-                        .header(PlayerIdentityHeader.PLAYER_ID, "player-create")
-                        .contentType(MediaType.APPLICATION_JSON).content(queueBody("player-create")))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").isNotEmpty())
-                .andExpect(jsonPath("$.status").value("WAITING"));
-    }
-
-    @Test
-    void consultarTicketCreadoDevuelve200() throws Exception {
-        MvcResult created = http.perform(post("/api/matchmaking/tickets/arcade")
-                        .header(PlayerIdentityHeader.PLAYER_ID, "player-query")
-                        .contentType(MediaType.APPLICATION_JSON).content(queueBody("player-query")))
-                .andExpect(status().isCreated()).andReturn();
-        String id = json.readTree(created.getResponse().getContentAsString()).get("id").asText();
-        http.perform(get("/api/matchmaking/tickets/{id}", id)
-                        .header(PlayerIdentityHeader.PLAYER_ID, "player-query"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
-    }
-
-    @Test
-    void payloadInvalidoDevuelve400() throws Exception {
-        http.perform(post("/api/matchmaking/tickets/arcade")
-                        .header(PlayerIdentityHeader.PLAYER_ID, "player-invalid")
+    void postTicketsConIdentidadDevuelve202() throws Exception {
+        http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", PLAYER)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"playerIds\":[],\"region\":\"\",\"latencyMs\":-1}"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isString());
+                        .content("""
+                                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.ticketId").isNotEmpty())
+                .andExpect(jsonPath("$.state").value("WAITING"))
+                .andExpect(jsonPath("$.mode").value("ARCADE"))
+                .andExpect(jsonPath("$.region").value("sa-east"));
     }
 
     @Test
-    void consultarTicketsSinIdentidadDevuelve401ProblemJson() throws Exception {
-        http.perform(get("/api/matchmaking/tickets"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                        .content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.type").isString())
-                .andExpect(jsonPath("$.title").isString())
-                .andExpect(jsonPath("$.status").value(401));
+    void postTicketsConRegionInvalidaDevuelve400ProblemJson() throws Exception {
+        http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", PLAYER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1"],"mode":"ARCADE","region":"eu","latencyMs":38}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors").isArray());
     }
 
     @Test
-    void cancelarTicketInexistenteDevuelve404() throws Exception {
-        http.perform(delete("/api/matchmaking/tickets/no-existe")
-                        .header(PlayerIdentityHeader.PLAYER_ID, "player-cancel"))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").isString());
+    void getTicketCreadoDevuelve200() throws Exception {
+        MvcResult created = http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", PLAYER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        String ticketId = json.readTree(created.getResponse().getContentAsString()).get("ticketId").asText();
+
+        http.perform(get(BASE + "/tickets/" + ticketId).header("X-Player-Id", PLAYER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticketId").value(ticketId))
+                .andExpect(jsonPath("$.state").value("WAITING"));
+    }
+
+    @Test
+    void getTicketInexistenteDevuelve404ProblemJson() throws Exception {
+        http.perform(get(BASE + "/tickets/no-existe").header("X-Player-Id", PLAYER))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void deleteTicketWaitingDevuelve204() throws Exception {
+        MvcResult created = http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", PLAYER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        String ticketId = json.readTree(created.getResponse().getContentAsString()).get("ticketId").asText();
+
+        http.perform(delete(BASE + "/tickets/" + ticketId).header("X-Player-Id", PLAYER))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void deleteTicketInexistenteDevuelve404ProblemJson() throws Exception {
+        http.perform(delete(BASE + "/tickets/no-existe").header("X-Player-Id", PLAYER))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void activeMatchSinPartidaDevuelve404ProblemJson() throws Exception {
+        http.perform(get(BASE + "/players/me/active-match").header("X-Player-Id", PLAYER))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404));
     }
 
     @Test
@@ -77,13 +126,20 @@ class MatchmakingApiIntegrationTest {
                 .andExpect(jsonPath("$.status").value("UP"));
     }
 
-    private String queueBody(String playerId) {
-        return """
-                {"playerIds":["%s"],"region":"sa-east","latencyMs":38}
-                """.formatted(playerId);
+    @Test
+    void cicloInternoSinTokenDevuelve401ProblemJson() throws Exception {
+        http.perform(post("/internal/v1/matchmaking/cycle"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401));
     }
 
-    private static final class PlayerIdentityHeader {
-        static final String PLAYER_ID = "X-Player-Id";
+    @Test
+    void cicloInternoConTokenDevuelve200() throws Exception {
+        // El filtro de identidad no debe aplicarse a /internal; solo el token interno.
+        http.perform(post("/internal/v1/matchmaking/cycle")
+                        .header("X-Internal-Token", "test-internal-token"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
     }
 }

@@ -16,6 +16,7 @@ springdoc:
     disable-swagger-default-url: true
 
 matchmaking:
+  internal-token: ${INTERNAL_TOKEN:}
   cycle-delay-ms: 2000
   max-wait-sec:
     ranked: 300

@@ -18,7 +18,7 @@ En Windows usa `mvnw.cmd` en lugar de `./mvnw`.
 - Contrato OpenAPI publicado por el backend: `http://localhost:8082/openapi.yaml`
 - Salud: `/actuator/health` · Métricas Prometheus: `/actuator/prometheus`
 
-Swagger UI carga el contrato `openapi.yaml` del repositorio. Las operaciones de matchmaking requieren un JWT Bearer obtenido mediante `POST /api/auth/login`; registro y login son públicos. Los roles CASUAL, COMPETITIVO y MODERADOR autorizan las operaciones según su modo.
+Swagger UI carga el contrato `openapi.yaml` del repositorio. Las operaciones de matchmaking exigen la cabecera `X-Player-Id` (la inyecta el API Gateway tras validar el JWT; el servicio no autentica por sí mismo). El ciclo manual vive en `/internal/v1/matchmaking/cycle` y requiere `X-Internal-Token`.
 
 ## Ejecución con Docker Compose
 
@@ -89,33 +89,31 @@ Para eliminar también el volumen de la base de datos:
 docker compose down -v
 ```
 
-## API mínima
+## API
 
-Prefijo `/api/matchmaking`.
+Prefijo `/api/v1/matchmaking` (contrato `01` §5.2). Identidad por cabecera `X-Player-Id`; sin ella → 401 problem+json.
 
 | Método | Ruta | Caso de uso | Respuesta |
 |---|---|---|---|
-| `POST` | `/tickets` | `FindMatchUseCase` — encola un grupo de 1 a 5 jugadores | 201 + `TicketView` |
-| `GET` | `/tickets` | `GetTicketUseCase` — lista los tickets | 200 + `List<TicketView>` |
-| `GET` | `/tickets/{id}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketView` |
-| `DELETE` | `/tickets/{id}` | `CancelUseCase` — cancela un ticket que sigue esperando | 200 + `TicketView` |
-| `GET` | `/reconnect/{playerId}` | `ReconnectUseCase` — partida activa del jugador | 200 + `Partida` (404 si no existe) |
-| `POST` | `/cycle` | `RunCycleUseCase` — ejecuta un ciclo manual de emparejamiento | 200 + `List<Partida>` |
+| `POST` | `/tickets` | `FindMatchUseCase` — encola un grupo de 1 a 5 jugadores | 202 + `TicketResponse` |
+| `GET` | `/tickets/{ticketId}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketResponse` |
+| `DELETE` | `/tickets/{ticketId}` | `CancelUseCase` — cancela un ticket que sigue en `WAITING` | 204 |
+| `GET` | `/players/me/active-match` | `ReconnectUseCase` — partida activa del solicitante (RF_10) | 200 + `PartidaResponse` (404 si no existe) |
 
-`POST /tickets` acepta (requiere el encabezado `Content-Type: application/json`; sin él el endpoint responde 415):
+`POST /tickets` acepta (requiere el encabezado `Content-Type: application/json`; `members` debe incluir al jugador de `X-Player-Id`):
 
 ```json
 {
-  "playerIds": ["player-1", "player-2"],
+  "members": ["p-1", "p-2"],
   "mode": "RANKED",
   "region": "sa-east",
   "latencyMs": 38
 }
 ```
 
-Errores (ver `ApiExceptionHandler`): validación → 400 · ticket o partida inexistente → 404 · transición de estado inválida (p. ej. cancelar un ticket ya emparejado) → 409.
+Errores (ver `ApiExceptionHandler`, formato RFC 7807 `application/problem+json` con `type/title/status/detail/instance/traceId` y `errors[]` solo en 400): validación → 400 · sin identidad → 401 · ticket ajeno → 403 · ticket o partida inexistente → 404 · transición inválida o conflicto de versión (p. ej. cancelar un ticket ya emparejado) → 409.
 
-Además del endpoint manual, el scheduler (`CycleScheduler`) ejecuta un ciclo cada 2 segundos. Para probar el emparejamiento, encola tickets cuyos grupos sumen **exactamente diez jugadores** y compartan modo y región; la respuesta del ciclo incluye las partidas creadas, con dos equipos de cinco y una dirección de servidor simulada (`memory://…`). Los partidos Ranked reciben el rating que entrega el adaptador de ratings en memoria (1000 por jugador, configurable en `application.yml`).
+El ciclo de emparejamiento también se ejecuta automáticamente cada 2 segundos (`CycleScheduler`). Para probarlo manualmente: `POST /internal/v1/matchmaking/cycle` con la cabecera `X-Internal-Token` (valor de `matchmaking.internal-token` / variable `INTERNAL_TOKEN`). Para formar una partida, encola tickets cuyos grupos sumen **exactamente diez jugadores** y compartan modo y región; el ciclo devuelve las partidas creadas, con dos equipos de cinco y una dirección de servidor simulada (`memory://…`). Los partidos Ranked reciben el rating que entrega el adaptador de ratings en memoria (1000 por jugador, configurable en `application.yml`).
 
 ## Estructura
 
@@ -128,17 +126,20 @@ src/main/java/com/killerprotocol/matchmaking/
 │   ├── state/               # State: TicketState + Waiting, Matched, Cancelled, Expired
 │   ├── policy/              # Strategy: RatingPolicy + Ranked/ArcadePolicy; factories
 │   ├── builder/             # Builder: PartidaBuilder + Ranked/ArcadePartidaBuilder; PartidaBuilderFactory
-│   └── exception/           # TransicionInvalidaException
+│   └── exception/           # TransicionInvalida, AccesoDenegado, TicketNoEncontrado, TicketConflict, PartidaNoActiva
 ├── application/
 │   ├── port/in/             # Puertos de entrada: FindMatch, GetTicket, Cancel, Reconnect, RunCycle UseCase
 │   ├── port/out/            # Puertos de salida: MatchmakingStore, ServerAllocator, EventPublisher, RatingProvider
 │   └── service/             # Servicios de aplicación + MatchBuilder (búsqueda con backtracking 5 vs 5)
 ├── adapter/
-│   ├── in/web/              # MatchmakingController + ApiExceptionHandler
+│   ├── in/web/              # MatchmakingController, InternalCycleController, ApiExceptionHandler,
+│   │                        # dto/ (CreateTicketRequest, TicketResponse, PartidaResponse, ServerResponse,
+│   │                        # PlayerRatingResponse, ProblemError), filtros: PlayerIdentityFilter,
+│   │                        # InternalTokenFilter, RequestIdFilter
 │   ├── in/scheduler/        # CycleScheduler (@Scheduled cada 2 s)
 │   ├── out/memory/          # Adapter: InMemoryMatchmakingStore, InMemoryServerAllocator, InMemoryEventPublisher
 │   └── out/progress/        # Adapter: InMemoryRatingProvider + Decorator CachedRatingProvider (caché con TTL)
-└── config/                  # MatchmakingConfig: raíz de composición (beans del núcleo)
+└── config/                  # MatchmakingConfig: raíz de composición (beans del núcleo); SecurityConfig
 ```
 
 ## Patrones de diseño
@@ -160,6 +161,7 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 
 | Clave | Efecto |
 |---|---|
+| `matchmaking.internal-token` | Token esperado en `X-Internal-Token` para `/internal/**` (variable `INTERNAL_TOKEN`; si está vacía, toda llamada interna recibe 401) |
 | `matchmaking.cycle-delay-ms` | Frecuencia del ciclo automático (por defecto 2000 ms) |
 | `matchmaking.maps.ranked` / `matchmaking.maps.arcade` | Mapas elegidos por round-robin según el modo |
 | `matchmaking.rating.default` | Rating que entrega `InMemoryRatingProvider` (por defecto 1000) |
@@ -175,7 +177,8 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 - **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, y demuestra el **principio Abierto/Cerrado**: registra una estrategia nueva (`seasonalPolicy`) sin modificar `RunCycleService`.
 - **Servicios**: `MatchBuilderTest` (reparto 5 vs 5) y `ReconnectServiceTest` (partida activa por jugador).
 - **Adaptadores**: `CachedRatingProviderTest` (caché, expiración y tolerancia a fallo) e `InMemoryRatingProviderTest`.
-- **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out` y que los servicios del núcleo no llevan anotaciones de Spring.
+- **API (F2)**: `MatchmakingControllerWebTest` (`@WebMvcTest` con la cadena de seguridad real: 202/204/400/401/403/404/409 en `application/problem+json`) y `MatchmakingApiIntegrationTest` (`@SpringBootTest` de extremo a extremo: identidad, validación, ciclo interno con `X-Internal-Token`).
+- **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out`, que los servicios del núcleo no llevan anotaciones de Spring y que no existen tipos de autenticación propia.
 - El reporte se genera en `target/site/jacoco/index.html`
 
 ## Contribuidores
