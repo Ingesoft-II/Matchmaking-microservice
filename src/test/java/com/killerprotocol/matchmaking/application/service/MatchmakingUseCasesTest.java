@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
 import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
@@ -20,6 +21,9 @@ import com.killerprotocol.matchmaking.domain.model.PartyId;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
+import com.killerprotocol.matchmaking.domain.model.Partida;
+import com.killerprotocol.matchmaking.domain.model.PartidaId;
+import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.state.Matched;
 import java.util.List;
 import java.util.Optional;
@@ -81,17 +85,47 @@ class MatchmakingUseCasesTest {
     @Test
     void consultarTicketBuscaPorIdYDevuelveElResultadoDelRepositorio() {
         MatchmakingStore store = mock(MatchmakingStore.class);
-        Ticket expected = mock(Ticket.class);
-        when(expected.party()).thenReturn(new Party(new PartyId("party-1"),
-                List.of(new PlayerId("p-1"))));
         TicketId id = new TicketId("ticket-1");
+        Party party = new Party(new PartyId("party-1"), List.of(new PlayerId("p-1")));
+        Ticket expected = new Ticket(id, party, GameMode.RANKED, "sa-east", 40,
+                java.time.Instant.parse("2026-12-11T10:00:00Z"));
         when(store.findById(id)).thenReturn(Optional.of(expected));
         GetTicketService service = new GetTicketService(store);
 
-        Ticket result = service.get(id, new PlayerId("p-1"));
+        GetTicketUseCase.TicketView result = service.get(id, new PlayerId("p-1"));
 
-        assertThat(result).isSameAs(expected);
+        assertThat(result.ticketId()).isEqualTo("ticket-1");
+        assertThat(result.estado()).isEqualTo("WAITING");
+        assertThat(result.mode()).isEqualTo(GameMode.RANKED);
+        assertThat(result.region()).isEqualTo("sa-east");
+        assertThat(result.createdAt()).isEqualTo(java.time.Instant.parse("2026-12-11T10:00:00Z"));
         verify(store).findById(id);
+    }
+
+    @Test
+    void consultarTicketMatchedExponePartidaIdYServidor() {
+        MatchmakingStore store = mock(MatchmakingStore.class);
+        TicketId id = new TicketId("t-1");
+        Party party = new Party(new PartyId("party-1"), List.of(new PlayerId("p-1")));
+        Ticket emparejado = Ticket.fromStored(id, party, GameMode.RANKED, "sa-east", 40,
+                java.time.Instant.parse("2026-12-11T10:00:00Z"), 1200, new Matched(),
+                new PartidaId("m-77"), 3);
+        when(store.findById(id)).thenReturn(Optional.of(emparejado));
+
+        Partida partida = mock(Partida.class);
+        when(partida.id()).thenReturn(new PartidaId("m-77"));
+        when(partida.servidor()).thenReturn(new ServerInfo("gs-12", "10.0.3.12", 27015, "token-1"));
+        when(store.findActiveMatch(new PlayerId("p-1"))).thenReturn(Optional.of(partida));
+
+        GetTicketService service = new GetTicketService(store);
+
+        GetTicketUseCase.TicketView view = service.get(id, new PlayerId("p-1"));
+
+        assertThat(view.estado()).isEqualTo("MATCHED");
+        assertThat(view.partidaId()).isEqualTo("m-77");
+        assertThat(view.servidor()).isNotNull();
+        assertThat(view.servidor().host()).isEqualTo("10.0.3.12");
+        assertThat(view.servidor().port()).isEqualTo(27015);
     }
 
     @Test

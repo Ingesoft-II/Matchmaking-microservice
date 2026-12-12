@@ -1,7 +1,8 @@
 package com.killerprotocol.matchmaking.adapter.in.web.dto;
 
+import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase.TicketView;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
-import com.killerprotocol.matchmaking.domain.model.Partida;
+import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
 import java.time.Instant;
@@ -21,19 +22,21 @@ public record TicketResponse(String ticketId, String state, GameMode mode, Strin
                 null);
     }
 
-    public static TicketResponse waiting(Ticket ticket) {
-        return from(ticket);
+    public static TicketResponse from(TicketView view) {
+        return new TicketResponse(
+                view.ticketId(),
+                view.estado(),
+                view.mode(),
+                view.region(),
+                view.createdAt(),
+                view.partidaId(),
+                fromServer(view.servidor()));
     }
 
-    public static TicketResponse matched(Ticket ticket, ServerResponse server) {
-        TicketId id = ticket.id();
-        return new TicketResponse(
-                id == null ? null : id.value(),
-                ticket.estado() == null ? null : ticket.estado().name(),
-                ticket.mode(),
-                ticket.region(),
-                ticket.createdAt(),
-                ticket.partidaId() == null ? null : ticket.partidaId().value(),
-                server);
+    private static ServerResponse fromServer(ServerInfo server) {
+        if (server == null) {
+            return null;
+        }
+        return new ServerResponse(server.host(), server.port(), server.token());
     }
 }

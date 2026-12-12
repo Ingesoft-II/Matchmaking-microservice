@@ -14,6 +14,7 @@ import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -47,18 +48,17 @@ public class MatchmakingController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public TicketResponse enqueue(@Valid @RequestBody CreateTicketRequest request, Authentication authentication) {
         PlayerId solicitante = new PlayerId(authentication.getName());
-        Party party = new Party(new PartyId("party-" + UUID.randomUUID()),
-                request.members().stream().map(PlayerId::new).toList());
+        List<PlayerId> miembros = request.members().stream().map(PlayerId::new).toList();
+        Party party = new Party(new PartyId("party-" + UUID.randomUUID()), miembros);
         Ticket ticket = findMatch.findMatch(solicitante, party, request.mode(), request.region(),
                 request.latencyMs());
-        return TicketResponse.waiting(ticket);
+        return TicketResponse.from(ticket);
     }
 
     @GetMapping("/tickets/{ticketId}")
     public TicketResponse get(@PathVariable String ticketId, Authentication authentication) {
         PlayerId solicitante = new PlayerId(authentication.getName());
-        Ticket ticket = getTicket.get(new TicketId(ticketId), solicitante);
-        return TicketResponse.from(ticket);
+        return TicketResponse.from(getTicket.get(new TicketId(ticketId), solicitante));
     }
 
     @DeleteMapping("/tickets/{ticketId}")

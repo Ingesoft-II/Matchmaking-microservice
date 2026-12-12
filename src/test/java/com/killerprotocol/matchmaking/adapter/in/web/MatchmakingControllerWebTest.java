@@ -19,6 +19,7 @@ import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
 import com.killerprotocol.matchmaking.config.PropertiesConfig;
 import com.killerprotocol.matchmaking.config.SecurityConfig;
 import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
+import com.killerprotocol.matchmaking.domain.exception.JugadorOcupadoException;
 import com.killerprotocol.matchmaking.domain.exception.TicketConflictException;
 import com.killerprotocol.matchmaking.domain.exception.TicketNoEncontradoException;
 import com.killerprotocol.matchmaking.domain.exception.TransicionInvalidaException;
@@ -34,6 +35,7 @@ import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.model.Team;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
+import com.killerprotocol.matchmaking.domain.state.Matched;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +131,23 @@ class MatchmakingControllerWebTest {
     }
 
     @Test
+    void postTicketsConMiembroOcupadoDevuelve409ProblemJson() throws Exception {
+        when(findMatch.findMatch(any(PlayerId.class), any(Party.class), eq(GameMode.RANKED), eq("sa-east"), eq(38)))
+                .thenThrow(new JugadorOcupadoException("p-1"));
+
+        http.perform(post(BASE + "/tickets")
+                        .header(PLAYER_HEADER, PLAYER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1"],"mode":"RANKED","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://killerprotocol.dev/problems/conflicto-de-estado"))
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
     void postTicketsConRegionInvalidaDevuelve400ProblemJson() throws Exception {
         http.perform(post(BASE + "/tickets")
                         .header(PLAYER_HEADER, PLAYER_ID)
@@ -159,12 +178,36 @@ class MatchmakingControllerWebTest {
 
     @Test
     void getTicketExistenteDevuelve200() throws Exception {
-        when(getTicket.get(new TicketId("t-1"), new PlayerId(PLAYER_ID))).thenReturn(ticketWaiting);
+        GetTicketUseCase.TicketView view = new GetTicketUseCase.TicketView(
+                "t-1", "WAITING", GameMode.RANKED, "sa-east",
+                Instant.parse("2026-12-11T10:00:00Z"), null, null);
+        when(getTicket.get(new TicketId("t-1"), new PlayerId(PLAYER_ID))).thenReturn(view);
 
         http.perform(get(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticketId").value("t-1"))
-                .andExpect(jsonPath("$.state").value("WAITING"));
+                .andExpect(jsonPath("$.state").value("WAITING"))
+                .andExpect(jsonPath("$.mode").value("RANKED"))
+                .andExpect(jsonPath("$.region").value("sa-east"))
+                .andExpect(jsonPath("$.partidaId").doesNotExist())
+                .andExpect(jsonPath("$.server").doesNotExist());
+    }
+
+    @Test
+    void getTicketEmparejadoDevuelve200ConPartidaIdYServidor() throws Exception {
+        GetTicketUseCase.TicketView view = new GetTicketUseCase.TicketView(
+                "t-1", "MATCHED", GameMode.RANKED, "sa-east",
+                Instant.parse("2026-12-11T10:00:00Z"), "m-77",
+                new ServerInfo("gs-12", "10.0.3.12", 27015, "token-1"));
+        when(getTicket.get(new TicketId("t-1"), new PlayerId(PLAYER_ID))).thenReturn(view);
+
+        http.perform(get(BASE + "/tickets/t-1").header(PLAYER_HEADER, PLAYER_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("MATCHED"))
+                .andExpect(jsonPath("$.partidaId").value("m-77"))
+                .andExpect(jsonPath("$.server.host").value("10.0.3.12"))
+                .andExpect(jsonPath("$.server.port").value(27015))
+                .andExpect(jsonPath("$.server.token").value("token-1"));
     }
 
     @Test
