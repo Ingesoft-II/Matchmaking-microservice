@@ -243,8 +243,8 @@ class RunCycleServiceTest {
 
     private Map<GameMode, Supplier<com.killerprotocol.matchmaking.domain.builder.PartidaBuilder>> builders() {
         return Map.of(
-                GameMode.RANKED, com.killerprotocol.matchmaking.domain.builder.RankedPartidaBuilder::new,
-                GameMode.ARCADE, com.killerprotocol.matchmaking.domain.builder.ArcadePartidaBuilder::new);
+                GameMode.RANKED, com.killerprotocol.matchmaking.domain.builder.PartidaClasificatoriaBuilder::new,
+                GameMode.ARCADE, com.killerprotocol.matchmaking.domain.builder.PartidaArcadeBuilder::new);
     }
 
     private void addTickets(InMemoryMatchmakingStore store, int count, GameMode mode) {

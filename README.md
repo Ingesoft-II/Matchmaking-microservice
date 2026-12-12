@@ -56,12 +56,12 @@ src/main/java/com/killerprotocol/matchmaking/
 │   ├── model/               # Ticket, Party, Partida, Team, GameMode, IDs (records)
 │   ├── state/               # State: TicketState + Waiting, Matched, Cancelled, Expired
 │   ├── policy/              # Strategy: RatingPolicy + Ranked/ArcadePolicy; factories
-│   ├── builder/             # Builder: PartidaBuilder + Ranked/ArcadePartidaBuilder; PartidaBuilderFactory
+│   ├── builder/             # Builder: PartidaBuilder + PartidaClasificatoria/PartidaArcadeBuilder; PartidaBuilderFactory
 │   └── exception/           # TransicionInvalida, AccesoDenegado, TicketNoEncontrado, TicketConflict, PartidaNoActiva
 ├── application/
 │   ├── port/in/             # Puertos de entrada: FindMatch, GetTicket, Cancel, Reconnect, RunCycle UseCase
 │   ├── port/out/            # Puertos de salida: MatchmakingStore, ServerAllocator, EventPublisher, RatingProvider
-│   └── service/             # Servicios de aplicación + MatchBuilder (búsqueda con backtracking 5 vs 5)
+│   └── service/             # Servicios de aplicación + MatchBuilder (agrupamiento voraz 5 vs 5, CONTEXTO §9.5)
 ├── adapter/
 │   ├── in/web/              # MatchmakingController, InternalCycleController, ApiExceptionHandler,
 │   │                        # dto/ (CreateTicketRequest, TicketResponse, PartidaResponse, ServerResponse,
@@ -79,10 +79,10 @@ Ruta base de los archivos: `src/main/java/com/killerprotocol/matchmaking/`.
 
 | Patrón | Archivo y clase (rol) |
 |---|---|
-| Strategy | `domain/policy/RatingPolicy.java` (estrategia), `RankedPolicy.java` y `ArcadePolicy.java` (implementaciones); contexto: `application/service/MatchBuilder.java`, que invoca `canMatch` al armar el grupo (llamado por `RunCycleService`) |
+| Strategy | `domain/policy/RatingPolicy.java` (estrategia), `RankedPolicy.java` y `ArcadePolicy.java` (implementaciones); contexto: `application/service/RunCycleService.java`, que elige la política por `GameMode` y la pasa a `MatchBuilder` (que invoca `canMatch` al armar el grupo) |
 | State | `domain/model/Ticket.java` (contexto), `domain/state/TicketState.java` (estado abstracto), `Waiting.java`, `Matched.java`, `Cancelled.java` y `Expired.java` (estados concretos) |
 | Factory Method | `domain/policy/RatingPolicyFactory.java` (Creator, interfaz) + `ConfigRatingPolicyFactory.java` y `FixedRatingPolicyFactory.java` (ConcreteCreators, crean `RatingPolicy`); `domain/builder/PartidaBuilderFactory.java` + `DefaultPartidaBuilderFactory.java` (crean `PartidaBuilder` por modo) |
-| Builder | `domain/builder/PartidaBuilder.java` (interfaz), `RankedPartidaBuilder.java` y `ArcadePartidaBuilder.java` (builders por etapas); director: `application/service/RunCycleService.java` |
+| Builder | `domain/builder/PartidaBuilder.java` (interfaz), `PartidaClasificatoriaBuilder.java` y `PartidaArcadeBuilder.java` (builders por etapas); director: `application/service/RunCycleService.java` |
 | Adapter | Puerto `application/port/out/MatchmakingStore.java` → adaptador `adapter/out/memory/InMemoryMatchmakingStore.java`; igual para `ServerAllocator` → `InMemoryServerAllocator` y `EventPublisher` → `InMemoryEventPublisher` |
 | Decorator | Componente `application/port/out/RatingProvider.java`; `adapter/out/progress/CachedRatingProvider.java` (caché con TTL y último valor conocido si el proveedor falla) decorando `InMemoryRatingProvider.java` |
 
@@ -105,8 +105,8 @@ Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recom
 `./mvnw verify` ejecuta más de 60 pruebas (JUnit 5, AssertJ y ArchUnit) y genera el reporte HTML de JaCoCo:
 
 - **Dominio**: `TicketTest`, `PartyTest`, `TicketStateTransitionsTest` (tabla completa de estados y transiciones inválidas), `RankedPolicyTest`, `ArcadePolicyTest`, `RatingPolicyFactoryTest`.
-- **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, y demuestra el **principio Abierto/Cerrado**: registra una estrategia nueva (`seasonalPolicy`) sin modificar `RunCycleService`.
-- **Servicios**: `MatchBuilderTest` (reparto 5 vs 5) y `ReconnectServiceTest` (partida activa por jugador).
+- **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, expira tickets vencidos, libera el servidor si el commit falla y sobrevive a Progreso caído. Pruebas obligatorias del CONTEXTO §18: `RunCycleServiceRankedTest` (Prueba 4, RF_02 con `RankedPolicy` real), `RunCycleServiceArcadeTest` (Prueba 5, RF_04 con `verifyNoInteractions`) y `RunCycleServiceOpenClosedTest` (Prueba 6, **Abierto/Cerrado**: `AlwaysCompatiblePolicy` nueva solo en pruebas, sin modificar `RunCycleService`).
+- **Servicios**: `MatchBuilderTest` (agrupamiento voraz 5 vs 5 y reparto de parties) y `ReconnectServiceTest` (partida activa por jugador).
 - **Adaptadores**: `CachedRatingProviderTest` (caché, expiración y tolerancia a fallo) e `InMemoryRatingProviderTest`.
 - **API (F2)**: `MatchmakingControllerWebTest` (`@WebMvcTest` con la cadena de seguridad real: 202/204/400/401/403/404/409 en `application/problem+json`) y `MatchmakingApiIntegrationTest` (`@SpringBootTest` de extremo a extremo: identidad, validación, ciclo interno con `X-Internal-Token`).
 - **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out`, que los servicios del núcleo no llevan anotaciones de Spring y que no existen tipos de autenticación propia.

@@ -24,6 +24,7 @@ import com.killerprotocol.matchmaking.domain.policy.RatingPolicy;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -180,6 +181,7 @@ public class RunCycleService implements RunCycleUseCase, RunCycleWithMetricsUseC
                     .region(region)
                     .server(server)
                     .jugadores(jugadoresDelGrupo(match))
+                    .teams(match.teamA(), match.teamB())
                     .createdAt(now)
                     .build();
 
@@ -199,7 +201,9 @@ public class RunCycleService implements RunCycleUseCase, RunCycleWithMetricsUseC
     private List<com.killerprotocol.matchmaking.domain.model.Jugador> jugadoresDelGrupo(
             MatchBuilder.MatchGroup match) {
         List<com.killerprotocol.matchmaking.domain.model.Jugador> jugadores = new ArrayList<>();
-        for (Ticket ticket : match.tickets()) {
+        List<Ticket> ordenados = new ArrayList<>(match.tickets());
+        ordenados.sort(Comparator.comparing(Ticket::createdAt));
+        for (Ticket ticket : ordenados) {
             for (PlayerId player : ticket.party().members()) {
                 jugadores.add(new com.killerprotocol.matchmaking.domain.model.Jugador(
                         player, ticket.rating()));

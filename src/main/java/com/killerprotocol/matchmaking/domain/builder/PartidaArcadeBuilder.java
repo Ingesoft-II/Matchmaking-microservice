@@ -10,13 +10,12 @@ import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.model.Team;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
-public final class RankedPartidaBuilder implements PartidaBuilder {
+public final class PartidaArcadeBuilder implements PartidaBuilder {
 
     private static final int TICK_RATE = 128;
-    private static final int DURACION_ESTIMADA_SEG = 2400;
+    private static final int DURACION_ESTIMADA_SEG = 900;
 
     private PartidaId id;
     private String map;
@@ -27,13 +26,13 @@ public final class RankedPartidaBuilder implements PartidaBuilder {
     private Team teamB;
     private int tickRate = TICK_RATE;
     private int duracionEstimadaSeg = DURACION_ESTIMADA_SEG;
-    private ReglasAntiCheat reglasAntiCheat = new ReglasAntiCheat(true);
+    private ReglasAntiCheat reglasAntiCheat = new ReglasAntiCheat(false);
     private Instant createdAt;
 
     @Override public PartidaBuilder id(PartidaId value) { id = value; return this; }
     @Override public PartidaBuilder mode(GameMode value) {
-        if (value != GameMode.RANKED) {
-            throw new IllegalArgumentException("El builder ranked requiere modo RANKED.");
+        if (value != GameMode.ARCADE) {
+            throw new IllegalArgumentException("Se requiere modo ARCADE.");
         }
         return this;
     }
@@ -52,40 +51,24 @@ public final class RankedPartidaBuilder implements PartidaBuilder {
         if (id == null || map == null || map.isBlank() || region == null || region.isBlank()
                 || server == null || createdAt == null) {
             throw new PartidaInvalidaException(
-                    "La partida clasificatoria requiere id, mapa, región, servidor e instante de creación.");
+                    "La partida arcade requiere id, mapa, región, servidor e instante de creación.");
         }
         if (jugadores == null || jugadores.size() != Partida.TAMANO_PARTIDA) {
             throw new PartidaInvalidaException(
-                    "La partida clasificatoria requiere exactamente " + Partida.TAMANO_PARTIDA + " jugadores.");
-        }
-        if (jugadores.stream().anyMatch(j -> j.rating() == null)) {
-            throw new PartidaInvalidaException(
-                    "Todos los jugadores de una partida clasificatoria deben tener rating.");
+                    "La partida arcade requiere exactamente " + Partida.TAMANO_PARTIDA + " jugadores.");
         }
         if (teamA == null || teamB == null) {
-            repartirEnSerpiente();
+            repartirEnOrdenDeLlegada();
         }
-        return new Partida(id, GameMode.RANKED, map, region, equipoA(), equipoB(),
+        return new Partida(id, GameMode.ARCADE, map, region, equipoA(), equipoB(),
                 tickRate, duracionEstimadaSeg, reglasAntiCheat, server, createdAt);
     }
 
-    /** Reparto en serpiente: A, B, B, A, A, B, B, A, A, B sobre ratings descendentes. */
-    private void repartirEnSerpiente() {
-        List<Jugador> ordenados = jugadores.stream()
-                .sorted(Comparator.comparingInt(Jugador::rating).reversed())
-                .toList();
-        List<Jugador> a = new ArrayList<>();
-        List<Jugador> b = new ArrayList<>();
-        int[] patron = {0, 1, 1, 0, 0, 1, 1, 0, 0, 1}; // A B B A A B B A A B
-        for (int i = 0; i < ordenados.size(); i++) {
-            if (patron[i] == 0) {
-                a.add(ordenados.get(i));
-            } else {
-                b.add(ordenados.get(i));
-            }
-        }
-        teamA = new Team(a.stream().map(Jugador::id).toList());
-        teamB = new Team(b.stream().map(Jugador::id).toList());
+    private void repartirEnOrdenDeLlegada() {
+        List<Jugador> orden = List.copyOf(jugadores);
+        teamA = new Team(orden.subList(0, Partida.TAMANO_EQUIPO).stream().map(Jugador::id).toList());
+        teamB = new Team(orden.subList(Partida.TAMANO_EQUIPO, Partida.TAMANO_PARTIDA).stream()
+                .map(Jugador::id).toList());
     }
 
     private List<Jugador> equipoA() {
