@@ -5,9 +5,11 @@ import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
+@Profile("!demo")
 public class InMemoryServerAllocator implements ServerAllocator {
 
     private final AtomicInteger contador = new AtomicInteger();

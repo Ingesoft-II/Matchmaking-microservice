@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -19,10 +18,14 @@ public class CachedRatingProvider implements RatingProvider {
     private final Duration ttl;
     private final ConcurrentMap<PlayerId, Entry> cache = new ConcurrentHashMap<>();
 
-    public CachedRatingProvider(@Qualifier("inMemoryRatingProvider") RatingProvider delegate,
+    public CachedRatingProvider(RatingProvider delegate,
                                 @Value("${matchmaking.rating.cache-ttl-sec:60}") long ttlSeconds) {
         this.delegate = delegate;
         this.ttl = Duration.ofSeconds(Math.max(0, ttlSeconds));
+    }
+
+    public int tamanioCache() {
+        return cache.size();
     }
 
     @Override

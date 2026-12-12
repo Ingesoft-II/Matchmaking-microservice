@@ -1,0 +1,21 @@
+# Perfil demo
+# Ejecución: ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+matchmaking:
+  events:
+    broker: memory
+  cycle-delay-ms: 2000
+  cycle:
+    full: true
+  clients:
+    max-attempts: 3
+    initial-backoff-ms: 100
+
+progress:
+  base-url: http://localhost:9091
+  connect-timeout-ms: 500
+  read-timeout-ms: 1500
+
+orchestrator:
+  base-url: http://localhost:9092
+  connect-timeout-ms: 500
+  read-timeout-ms: 1500
