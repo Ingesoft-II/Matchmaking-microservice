@@ -2,9 +2,11 @@ package com.killerprotocol.matchmaking.adapter.out.broker;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
+@ConditionalOnProperty(name = "matchmaking.events.broker", havingValue = "memory", matchIfMissing = true)
 public class InMemoryBrokerClient implements BrokerClient {
 
     public record Message(String routingKey, String body) {
