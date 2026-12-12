@@ -132,15 +132,19 @@ public class RedisStore implements MatchmakingStore, StoreHealth {
         boolean estabaEnEspera = sobrescritos.isEmpty()
                 || !ESTADO_ESPERA.equals(sobrescritos.get("state"))
                 || !sobrescritos.containsKey("state");
-        if (ESTADO_ESPERA.equals(ticket.estado().name())) {
-            if (estabaEnEspera) {
-                redis.zadd(claveCola(ticket.mode()), ticket.createdAt().toEpochMilli(), ticket.id().value());
-            }
+        String estado = ticket.estado().name();
+        boolean activo = ESTADO_ESPERA.equals(estado) || "MATCHED".equals(estado);
+        if (ESTADO_ESPERA.equals(estado) && estabaEnEspera) {
+            redis.zadd(claveCola(ticket.mode()), ticket.createdAt().toEpochMilli(), ticket.id().value());
+        }
+        if (!ESTADO_ESPERA.equals(estado)) {
+            redis.zrem(claveCola(ticket.mode()), ticket.id().value());
+        }
+        if (activo) {
             for (PlayerId miembro : ticket.party().members()) {
                 redis.set(claveJugadorTicket(miembro), ticket.id().value(), Duration.ofMillis(ttlTicketMs));
             }
         } else {
-            redis.zrem(claveCola(ticket.mode()), ticket.id().value());
             for (PlayerId miembro : ticket.party().members()) {
                 redis.del(claveJugadorTicket(miembro));
             }
@@ -291,11 +295,16 @@ public class RedisStore implements MatchmakingStore, StoreHealth {
     // -- helpers -------------------------------------------------------------
 
     private boolean commitEnMemoria(Partida partida, List<Ticket> tickets) {
+        List<Ticket> almacenados = new ArrayList<>();
         for (Ticket ticket : tickets) {
             Ticket actual = findById(ticket.id()).orElse(null);
-            if (actual == null || !ESTADO_ESPERA.equals(actual.estado().name())) {
+            if (actual == null || !ESTADO_ESPERA.equals(actual.estado().name())
+                    || actual.version() != ticket.version()) {
                 return false;
             }
+            almacenados.add(actual);
+        }
+        for (Ticket actual : almacenados) {
             Ticket emparejado = Ticket.fromStored(actual.id(), actual.party(), actual.mode(),
                     actual.region(), actual.latencyMs(), actual.createdAt(), actual.rating(),
                     com.killerprotocol.matchmaking.domain.state.TicketState.fromName("MATCHED"),

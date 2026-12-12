@@ -22,11 +22,11 @@ import com.killerprotocol.matchmaking.application.service.RunCycleService;
 import com.killerprotocol.matchmaking.domain.builder.DefaultPartidaBuilderFactory;
 import com.killerprotocol.matchmaking.domain.builder.PartidaBuilderFactory;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
-import com.killerprotocol.matchmaking.domain.policy.ConfiguredRatingPolicyFactory;
+import com.killerprotocol.matchmaking.domain.policy.ConfigRatingPolicyFactory;
 import com.killerprotocol.matchmaking.domain.policy.PolicySettings;
 import com.killerprotocol.matchmaking.domain.policy.RatingPolicies;
 import com.killerprotocol.matchmaking.domain.policy.RatingPolicy;
-import com.killerprotocol.matchmaking.domain.policy.RatingPolicyCreator;
+import com.killerprotocol.matchmaking.domain.policy.RatingPolicyFactory;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -110,7 +110,7 @@ public class MatchmakingConfig {
                         properties.policy().ranked().growthPerSec()),
                 new PolicySettings.ArcadeSettings(
                         properties.policy().arcade().maxLatencyMs()));
-        RatingPolicyCreator factory = new ConfiguredRatingPolicyFactory(settings);
+        RatingPolicyFactory factory = new ConfigRatingPolicyFactory(settings);
         Map<GameMode, RatingPolicy> policies = new EnumMap<>(GameMode.class);
         for (GameMode mode : GameMode.values()) {
             policies.put(mode, factory.create(mode));
