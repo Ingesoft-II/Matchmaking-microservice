@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("!demo")
+@Profile("!demo & !compose")
 public class InMemoryServerAllocator implements ServerAllocator {
 
     private final AtomicInteger contador = new AtomicInteger();

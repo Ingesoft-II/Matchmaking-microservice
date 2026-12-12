@@ -22,7 +22,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 @Component
-@Profile("demo")
+@Profile({ "demo", "compose" })
 public class ProgressClient implements RatingProvider {
 
     private static final Logger log = LoggerFactory.getLogger(ProgressClient.class);

@@ -1,0 +1,51 @@
+# F7 · Perfil compose: infraestructura real.
+#
+# Activación:
+#   - Ejecución local:  ./mvnw spring-boot:run -Dspring-boot.run.profiles=compose
+#   - Pruebas:          ./mvnw verify -Pintegration  (requiere Docker; Testcontainers)
+#   - Plataforma:       compose de Platform (imágenes GHCR), SPRING_PROFILES_ACTIVE=compose
+#
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}
+
+matchmaking:
+  events:
+    broker: ${MATCHMAKING_EVENTS_BROKER:rabbit}
+    rabbit:
+      publisher-confirms: true
+  cycle:
+    full: true
+  lock:
+    enabled: true
+    name: ${MATCHMAKING_LOCK_NAME:matchmaking-cycle}
+    lock-at-most-for: ${MATCHMAKING_LOCK_AT_MOST_FOR:10s}
+    lock-at-least-for: ${MATCHMAKING_LOCK_AT_LEAST_FOR:0s}
+
+   clients:
+     max-attempts: 3
+     initial-backoff-ms: 100
+
+progress:
+  base-url: ${PROGRESS_BASE_URL:http://localhost:9091}
+  connect-timeout-ms: ${PROGRESS_CONNECT_TIMEOUT_MS:500}
+  read-timeout-ms: ${PROGRESS_READ_TIMEOUT_MS:1500}
+
+orchestrator:
+  base-url: ${ORCHESTRATOR_BASE_URL:http://localhost:9092}
+  connect-timeout-ms: ${ORCHESTRATOR_CONNECT_TIMEOUT_MS:500}
+  read-timeout-ms: ${ORCHESTRATOR_READ_TIMEOUT_MS:1500}
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized

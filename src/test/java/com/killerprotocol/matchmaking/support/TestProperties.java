@@ -30,6 +30,8 @@ public final class TestProperties {
                         new MatchmakingProperties.RankedPolicyProperties(100, 2.0),
                         new MatchmakingProperties.ArcadePolicyProperties(120)),
                 3,
-                new MatchmakingProperties.ClientsProperties(3, 100));
+                new MatchmakingProperties.ClientsProperties(3, 100),
+                new MatchmakingProperties.LockProperties(true, "matchmaking-cycle",
+                        java.time.Duration.ofSeconds(10), java.time.Duration.ZERO));
     }
 }

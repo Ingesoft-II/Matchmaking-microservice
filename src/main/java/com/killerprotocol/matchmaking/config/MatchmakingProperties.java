@@ -18,7 +18,8 @@ public record MatchmakingProperties(
         @DefaultValue RatingProperties rating,
         @DefaultValue PolicyProperties policy,
         @DefaultValue("3") int partidaTtlHours,
-        @DefaultValue ClientsProperties clients) {
+        @DefaultValue ClientsProperties clients,
+        @DefaultValue LockProperties lock) {
 
     public record CycleSettingsProperties(
             @DefaultValue("false") boolean full,
@@ -69,6 +70,13 @@ public record MatchmakingProperties(
     public record ClientsProperties(
             @DefaultValue("3") int maxAttempts,
             @DefaultValue("100") long initialBackoffMs) {
+    }
+
+    public record LockProperties(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("matchmaking-cycle") String name,
+            @DefaultValue("10s") Duration lockAtMostFor,
+            @DefaultValue("0s") Duration lockAtLeastFor) {
     }
 
     public Duration eventsInitialBackoff() {

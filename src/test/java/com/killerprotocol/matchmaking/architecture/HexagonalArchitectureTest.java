@@ -57,4 +57,10 @@ class HexagonalArchitectureTest {
     static final com.tngtech.archunit.lang.ArchRule losAdaptadoresInDeMensajesNoDependenDeAdaptadoresOut =
             noClasses().that().resideInAPackage("..adapter.in.messaging..")
                     .should().dependOnClassesThat().resideInAPackage("..adapter.out..");
+
+    @ArchTest
+    static final com.tngtech.archunit.lang.ArchRule shedLockNoSeUsaEnElNucleo =
+            noClasses().that().resideInAnyPackage("..domain..", "..application..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage("net.javacrumbs.shedlock..", "org.springframework.data.redis..");
 }

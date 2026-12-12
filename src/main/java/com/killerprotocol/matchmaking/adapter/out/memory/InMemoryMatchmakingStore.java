@@ -15,9 +15,11 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@Profile("!compose")
 public class InMemoryMatchmakingStore implements MatchmakingStore, StoreHealth {
 
     private final ConcurrentMap<TicketId, Ticket> tickets = new ConcurrentHashMap<>();
