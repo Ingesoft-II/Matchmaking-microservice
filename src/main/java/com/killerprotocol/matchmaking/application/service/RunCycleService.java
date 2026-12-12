@@ -1,6 +1,8 @@
 package com.killerprotocol.matchmaking.application.service;
 
 import com.killerprotocol.matchmaking.application.port.in.RunCycleUseCase;
+import com.killerprotocol.matchmaking.application.port.in.RunCycleWithMetricsUseCase;
+import com.killerprotocol.matchmaking.application.port.out.CycleMetricsCollector;
 import com.killerprotocol.matchmaking.application.port.out.EventPublisher;
 import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
@@ -22,17 +24,20 @@ import com.killerprotocol.matchmaking.domain.policy.RatingPolicy;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-public class RunCycleService implements RunCycleUseCase {
+public class RunCycleService implements RunCycleUseCase, RunCycleWithMetricsUseCase {
 
     public static final long DEFAULT_CYCLE_DELAY_MS = 2000;
+
+    private static final Logger log = LoggerFactory.getLogger(RunCycleService.class);
 
     private final MatchmakingStore store;
     private final ServerAllocator servers;
@@ -45,12 +50,23 @@ public class RunCycleService implements RunCycleUseCase {
     private final MatchBuilder matchBuilder;
     private final List<String> rankedMaps;
     private final List<String> arcadeMaps;
+    private final CycleMetricsCollector metricas;
 
     public RunCycleService(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
                            RatingProvider ratings, RatingPolicies policies,
                            Map<GameMode, java.util.function.Supplier<PartidaBuilder>> builders,
                            CycleSettings settings, Clock clock, MatchBuilder matchBuilder,
                            List<String> rankedMaps, List<String> arcadeMaps) {
+        this(store, servers, events, ratings, policies, builders, settings, clock, matchBuilder,
+                rankedMaps, arcadeMaps, CycleMetricsCollector.NONE);
+    }
+
+    public RunCycleService(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
+                           RatingProvider ratings, RatingPolicies policies,
+                           Map<GameMode, java.util.function.Supplier<PartidaBuilder>> builders,
+                           CycleSettings settings, Clock clock, MatchBuilder matchBuilder,
+                           List<String> rankedMaps, List<String> arcadeMaps,
+                           CycleMetricsCollector metricas) {
         this.store = store;
         this.servers = servers;
         this.events = events;
@@ -62,6 +78,7 @@ public class RunCycleService implements RunCycleUseCase {
         this.matchBuilder = matchBuilder;
         this.rankedMaps = List.copyOf(rankedMaps);
         this.arcadeMaps = List.copyOf(arcadeMaps);
+        this.metricas = metricas;
     }
 
     public RunCycleService(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
@@ -91,14 +108,31 @@ public class RunCycleService implements RunCycleUseCase {
 
     @Override
     public List<Partida> runCycle() {
+        return ejecutar();
+    }
+
+    @Override
+    public List<Partida> runCycle(ObservadorDuracion observador) {
+        long inicio = System.nanoTime();
+        try {
+            return ejecutar();
+        } finally {
+            long duracionMs = (System.nanoTime() - inicio) / 1_000_000;
+            observador.duracionMs(duracionMs);
+            metricas.registrarDuracionMs(duracionMs);
+        }
+    }
+
+    private List<Partida> ejecutar() {
         List<Partida> created = new ArrayList<>();
+        List<GameMode> expirados = new ArrayList<>();
         Instant now = clock.instant();
         for (GameMode mode : GameMode.values()) {
             Set<String> regions = new LinkedHashSet<>();
             store.findWaiting(mode).forEach(ticket -> regions.add(ticket.region()));
             for (String region : regions) {
 
-                expirarVencidos(mode, region, now);
+                expirarVencidos(mode, region, now, expirados);
                 List<Ticket> waiting = new ArrayList<>(store.findWaiting(mode, region));
                 waiting = new ArrayList<>(asignarRatingSiCorresponde(mode, waiting, now));
 
@@ -130,6 +164,7 @@ public class RunCycleService implements RunCycleUseCase {
                 }
             }
         }
+        metricas.registrar(List.copyOf(created), List.copyOf(expirados));
         return List.copyOf(created);
     }
 
@@ -173,7 +208,7 @@ public class RunCycleService implements RunCycleUseCase {
         return List.copyOf(jugadores);
     }
 
-    private void expirarVencidos(GameMode mode, String region, Instant now) {
+    private void expirarVencidos(GameMode mode, String region, Instant now, List<GameMode> expirados) {
         long maxWaitSec = settings.maxWaitSec(mode);
         if (maxWaitSec <= 0) {
             return;
@@ -183,6 +218,7 @@ public class RunCycleService implements RunCycleUseCase {
                 ticket.expirar();
                 store.save(ticket);
                 events.ticketExpirado(ticket);
+                expirados.add(mode);
             }
         }
     }
@@ -213,12 +249,11 @@ public class RunCycleService implements RunCycleUseCase {
     }
 
     private void logFalloGrupo(GameMode mode, String region, RuntimeException e) {
-        System.err.printf("Ciclo %s/%s: no se pudo formar la partida: %s%n",
-                mode, region, e.getMessage());
+        log.warn("Ciclo {}/{}: no se pudo formar la partida: {}", mode, region, e.getMessage(), e);
     }
 
     private void logOmitido(Ticket ticket, RatingUnavailableException e) {
-        System.err.printf("Ticket %s omitido en el ciclo: %s%n", ticket.id().value(), e.getMessage());
+        log.warn("Ticket {} omitido en el ciclo: {}", ticket.id().value(), e.getMessage());
     }
 
     private String chooseMap(GameMode mode, int index) {

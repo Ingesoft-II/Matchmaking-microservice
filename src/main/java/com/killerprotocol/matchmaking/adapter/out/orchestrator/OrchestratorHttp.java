@@ -6,6 +6,7 @@ import com.killerprotocol.matchmaking.adapter.in.web.InternalTokenFilter;
 import com.killerprotocol.matchmaking.application.port.out.ServerAllocator;
 import com.killerprotocol.matchmaking.domain.exception.NoServerAvailableException;
 import com.killerprotocol.matchmaking.domain.model.ServerInfo;
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,12 +47,10 @@ public class OrchestratorHttp implements ServerAllocator {
             @Value("${orchestrator.base-url:http://localhost:9092}") String baseUrl,
             @Value("${orchestrator.connect-timeout-ms:500}") int connectTimeoutMs,
             @Value("${orchestrator.read-timeout-ms:1500}") int readTimeoutMs,
-            @Value("${matchmaking.internal-token:}") String internalToken,
-            @Value("${matchmaking.clients.max-attempts:3}") int maxAttempts,
-            @Value("${matchmaking.clients.initial-backoff-ms:100}") long initialBackoffMs) {
-        this.internalToken = internalToken;
-        this.maxAttempts = Math.max(1, maxAttempts);
-        this.initialBackoff = Duration.ofMillis(initialBackoffMs);
+            MatchmakingProperties properties) {
+        this.internalToken = properties.internalToken();
+        this.maxAttempts = Math.max(1, properties.clients().maxAttempts());
+        this.initialBackoff = properties.clientsInitialBackoff();
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));

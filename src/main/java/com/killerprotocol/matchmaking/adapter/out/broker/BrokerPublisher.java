@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
@@ -34,15 +33,13 @@ public class BrokerPublisher implements EventPublisher {
     private final Duration initialBackoff;
     private final io.micrometer.core.instrument.MeterRegistry metrics;
 
-    public BrokerPublisher(BrokerClient broker,
-                           ObjectMapper json,
-                           @Value("${matchmaking.events.max-attempts:3}") int maxAttempts,
-                           @Value("${matchmaking.events.initial-backoff-ms:200}") long initialBackoffMs,
+    public BrokerPublisher(BrokerClient broker, ObjectMapper json,
+                           com.killerprotocol.matchmaking.config.MatchmakingProperties properties,
                            io.micrometer.core.instrument.MeterRegistry metrics) {
         this.broker = broker;
         this.json = json;
-        this.maxAttempts = Math.max(1, maxAttempts);
-        this.initialBackoff = Duration.ofMillis(initialBackoffMs);
+        this.maxAttempts = Math.max(1, properties.events().maxAttempts());
+        this.initialBackoff = properties.eventsInitialBackoff();
         this.metrics = metrics;
     }
 

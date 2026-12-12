@@ -1,5 +1,6 @@
 package com.killerprotocol.matchmaking.adapter.in.web;
 
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -23,8 +23,8 @@ public class InternalTokenFilter extends OncePerRequestFilter {
 
     private final String expectedToken;
 
-    public InternalTokenFilter(@Value("${matchmaking.internal-token:}") String expectedToken) {
-        this.expectedToken = expectedToken;
+    public InternalTokenFilter(MatchmakingProperties properties) {
+        this.expectedToken = properties.internalToken();
     }
 
     @Override

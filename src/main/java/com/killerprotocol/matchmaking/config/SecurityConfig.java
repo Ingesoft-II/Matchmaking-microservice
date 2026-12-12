@@ -6,7 +6,6 @@ import com.killerprotocol.matchmaking.adapter.in.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -75,9 +74,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource(
-            @Value("${security.cors.allowed-origins:http://localhost:8082,http://localhost:3000,http://localhost:5173,http://localhost:5500,https://client.killerprotocol.com}")
-            List<String> allowedOrigins) {
+    public CorsConfigurationSource corsConfigurationSource(SecurityProperties securityProperties) {
+        List<String> allowedOrigins = securityProperties.cors().allowedOrigins();
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins.stream().map(String::trim).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));

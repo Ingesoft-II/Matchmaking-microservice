@@ -1,6 +1,7 @@
 package com.killerprotocol.matchmaking.adapter.out.memory;
 
 import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
+import com.killerprotocol.matchmaking.application.port.out.StoreHealth;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
 import com.killerprotocol.matchmaking.domain.model.Partida;
 import com.killerprotocol.matchmaking.domain.model.PartidaId;
@@ -17,7 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class InMemoryMatchmakingStore implements MatchmakingStore {
+public class InMemoryMatchmakingStore implements MatchmakingStore, StoreHealth {
 
     private final ConcurrentMap<TicketId, Ticket> tickets = new ConcurrentHashMap<>();
     private final ConcurrentMap<PartidaId, Partida> matches = new ConcurrentHashMap<>();
@@ -103,5 +104,10 @@ public class InMemoryMatchmakingStore implements MatchmakingStore {
     @Override
     public void releasePartida(PartidaId partidaId, List<PlayerId> jugadores) {
         matches.remove(partidaId);
+    }
+
+    @Override
+    public boolean disponible() {
+        return true;
     }
 }

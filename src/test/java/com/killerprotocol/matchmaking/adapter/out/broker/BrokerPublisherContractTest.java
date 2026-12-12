@@ -17,6 +17,7 @@ import com.killerprotocol.matchmaking.domain.model.ReglasAntiCheat;
 import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.model.TicketId;
+import com.killerprotocol.matchmaking.support.TestProperties;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +38,7 @@ class BrokerPublisherContractTest {
     @BeforeEach
     void inicializar() {
         broker = new InMemoryBrokerClient();
-        publisher = new BrokerPublisher(broker, json, 3, 1, null);
+        publisher = new BrokerPublisher(broker, json, TestProperties.porDefecto(), null);
     }
 
     @Test

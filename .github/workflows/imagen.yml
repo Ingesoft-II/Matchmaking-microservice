@@ -3,13 +3,20 @@ name: Imagen
 on:
   push:
     tags: ['v*']
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
-  packages: write  # permiso para publicar en ghcr.io
+  packages: write
 
 jobs:
   imagen:
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

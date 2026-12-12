@@ -2,7 +2,9 @@ package com.killerprotocol.matchmaking.adapter.out.progress;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.killerprotocol.matchmaking.adapter.in.web.InternalTokenFilter;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import com.killerprotocol.matchmaking.domain.exception.RatingUnavailableException;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import java.time.Duration;
@@ -25,8 +27,6 @@ public class ProgressClient implements RatingProvider {
 
     private static final Logger log = LoggerFactory.getLogger(ProgressClient.class);
 
-    public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
-
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record RatingResponse(
             @JsonProperty("playerId") String playerId,
@@ -43,14 +43,11 @@ public class ProgressClient implements RatingProvider {
             @Value("${progress.base-url:http://localhost:9091}") String baseUrl,
             @Value("${progress.connect-timeout-ms:500}") int connectTimeoutMs,
             @Value("${progress.read-timeout-ms:1500}") int readTimeoutMs,
-            @Value("${matchmaking.internal-token:}") String internalToken,
-            @Value("${matchmaking.rating.default:1000}") int defaultRating,
-            @Value("${matchmaking.clients.max-attempts:3}") int maxAttempts,
-            @Value("${matchmaking.clients.initial-backoff-ms:100}") long initialBackoffMs) {
-        this.internalToken = internalToken;
-        this.defaultRating = defaultRating;
-        this.maxAttempts = Math.max(1, maxAttempts);
-        this.initialBackoff = Duration.ofMillis(initialBackoffMs);
+            MatchmakingProperties properties) {
+        this.internalToken = properties.internalToken();
+        this.defaultRating = properties.rating().defaultRating();
+        this.maxAttempts = Math.max(1, properties.clients().maxAttempts());
+        this.initialBackoff = properties.clientsInitialBackoff();
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
@@ -72,7 +69,7 @@ public class ProgressClient implements RatingProvider {
             try {
                 RatingResponse body = restClient.get()
                         .uri("/api/v1/players/{playerId}/rating", playerId.value())
-                        .header(INTERNAL_TOKEN_HEADER, internalToken)
+                        .header(InternalTokenFilter.INTERNAL_TOKEN_HEADER, internalToken)
                         .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                         .retrieve()
                         .body(RatingResponse.class);

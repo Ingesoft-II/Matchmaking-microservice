@@ -1,18 +1,22 @@
-# Etapa 1: construir con el JDK completo (Maven lo descarga el wrapper mvnw)
+# F6 · Plantilla de imagen del servicio Matchmaking
+# Etapa 1: construir con el JDK completo
 FROM eclipse-temurin:21-jdk AS build
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget unzip \
-    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY . .
-RUN chmod +x mvnw && ./mvnw -B -ntp package -DskipTests
+COPY mvnw pom.xml ./
+COPY .mvn .mvn
+RUN ./mvnw -B -ntp dependency:go-offline
+COPY src src
+RUN ./mvnw -B -ntp package -DskipTests
 
-# Etapa 2: ejecutar solo con el JRE
+# Etapa 2: ejecutar solo con el JRE, usuario sin privilegios y health check
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 RUN useradd --system --uid 1001 app
-ENV PORT=8080
+ARG PORT=8082
+ENV PORT=${PORT}
 COPY --from=build /app/target/*.jar app.jar
 USER app
-EXPOSE 8080
+EXPOSE ${PORT}
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD wget -qO- http://localhost:${PORT}/actuator/health || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]

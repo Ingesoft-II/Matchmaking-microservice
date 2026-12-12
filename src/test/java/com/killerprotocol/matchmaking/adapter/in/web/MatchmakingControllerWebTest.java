@@ -16,6 +16,7 @@ import com.killerprotocol.matchmaking.application.port.in.CancelUseCase;
 import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
+import com.killerprotocol.matchmaking.config.PropertiesConfig;
 import com.killerprotocol.matchmaking.config.SecurityConfig;
 import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
 import com.killerprotocol.matchmaking.domain.exception.TicketConflictException;
@@ -47,7 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = MatchmakingController.class)
 @Import({SecurityConfig.class, ApiExceptionHandler.class, PlayerIdentityFilter.class,
-        InternalTokenFilter.class, RequestIdFilter.class})
+        InternalTokenFilter.class, RequestIdFilter.class, PropertiesConfig.class})
 class MatchmakingControllerWebTest {
 
     private static final String BASE = "/api/v1/matchmaking";

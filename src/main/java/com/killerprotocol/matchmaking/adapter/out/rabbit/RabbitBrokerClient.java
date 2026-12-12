@@ -1,6 +1,7 @@
 package com.killerprotocol.matchmaking.adapter.out.rabbit;
 
 import com.killerprotocol.matchmaking.adapter.out.broker.BrokerClient;
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Binding;
@@ -9,7 +10,6 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -25,11 +25,9 @@ public class RabbitBrokerClient implements BrokerClient {
     private final RabbitTemplate template;
     private final boolean confirmaciones;
 
-    public RabbitBrokerClient(
-            RabbitTemplate template,
-            @Value("${matchmaking.events.rabbit.publisher-confirms:false}") boolean confirmaciones) {
+    public RabbitBrokerClient(RabbitTemplate template, MatchmakingProperties properties) {
         this.template = template;
-        this.confirmaciones = confirmaciones;
+        this.confirmaciones = properties.events().rabbit().publisherConfirms();
     }
 
     public TopicExchange exchangeMatchmaking() {

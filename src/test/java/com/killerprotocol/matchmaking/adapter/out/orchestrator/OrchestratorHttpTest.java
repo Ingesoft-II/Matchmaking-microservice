@@ -3,9 +3,11 @@ package com.killerprotocol.matchmaking.adapter.out.orchestrator;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import com.killerprotocol.matchmaking.demo.StubServers;
 import com.killerprotocol.matchmaking.domain.exception.NoServerAvailableException;
 import com.killerprotocol.matchmaking.domain.model.ServerInfo;
+import com.killerprotocol.matchmaking.support.TestProperties;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +34,8 @@ class OrchestratorHttpTest {
 
     @BeforeEach
     void crearAllocator() {
-        allocator = new OrchestratorHttp(stubs.orquestadorUrl(), 500, 1500, "token-test", 2, 10);
+        MatchmakingProperties properties = TestProperties.porDefecto("token-test", 2000, false, "memory");
+        allocator = new OrchestratorHttp(stubs.orquestadorUrl(), 500, 1500, properties);
         stubs.setOrquestadorStatus(StubServers.Status.OK);
         stubs.limpiarReservas();
     }
