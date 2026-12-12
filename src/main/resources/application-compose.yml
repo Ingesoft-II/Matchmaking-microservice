@@ -30,10 +30,9 @@ matchmaking:
     name: ${MATCHMAKING_LOCK_NAME:matchmaking-cycle}
     lock-at-most-for: ${MATCHMAKING_LOCK_AT_MOST_FOR:10s}
     lock-at-least-for: ${MATCHMAKING_LOCK_AT_LEAST_FOR:0s}
-
-   clients:
-     max-attempts: 3
-     initial-backoff-ms: 100
+  clients:
+    max-attempts: 3
+    initial-backoff-ms: 100
 
 progress:
   base-url: ${PROGRESS_BASE_URL:http://localhost:9091}

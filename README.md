@@ -1,37 +1,57 @@
 # Matchmaking-microservice
 
-Microservicio de emparejamiento de **Killer Protocol** (shooter competitivo 5 vs 5). Recibe grupos de hasta cinco jugadores, los encola como tickets y forma partidas de diez jugadores en dos equipos de cinco cada dos segundos. Ranked usa una política de rating (margen que crece con la espera); Arcade aplica un límite de latencia.
+Microservicio de emparejamiento de **Killer Protocol** (shooter competitivo 5 vs 5). Recibe grupos de hasta cinco jugadores, los encola como tickets y forma partidas de diez jugadores en dos equipos de cinco. Ejecuta un ciclo de emparejamiento cada dos segundos: expira tickets vencidos, asigna rating (solo `RANKED`), agrupa por región de forma voraz, pide un servidor al orquestador, crea la partida, la confirma de forma atómica y publica el evento `partida.creada`.
 
-Java 21 · Spring Boot 3.5 · Sub-arquitectura **hexagonal** (puertos y adaptadores). No hay base de datos real ni infraestructura externa: todos los servicios (almacenamiento, orquestador, broker, rating) se resuelven con **adaptadores en memoria**.
+Java 21 · Spring Boot 3.5 · Sub-arquitectura **hexagonal** (puertos y adaptadores), verificada con ArchUnit. Tres perfiles de ejecución: memoria (por defecto), `demo` (servidores simulados) y `compose` (Redis + RabbitMQ reales).
+
+## Requisitos
+
+- Java 21 (el proyecto compila con `--release 21`; se recomienda JDK 21)
+- Maven (envuelto por `mvnw` / `mvnw.cmd`)
+- Docker (solo para el perfil `compose` y las pruebas `-Pintegration`)
 
 ## Ejecutar
 
 ```bash
-./mvnw verify          # compila y ejecuta todas las pruebas (JUnit 5 + ArchUnit)
-./mvnw spring-boot:run # arranca el servicio
+mvnw.cmd verify                          # compila y ejecuta todas las pruebas (JUnit 5 + AssertJ + ArchUnit)
+mvnw.cmd spring-boot:run                 # perfil por defecto: todo en memoria, sin infraestructura
+mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo    # con servidores simulados (Progreso :9091, Orquestador :9092)
+mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=compose # Redis + RabbitMQ reales (requiere infraestructura)
+mvnw.cmd verify -Pintegration            # pruebas de integración con Testcontainers (requiere Docker)
 ```
 
-En Windows usa `mvnw.cmd` en lugar de `./mvnw`.
+En Linux/macOS usa `./mvnw` en lugar de `mvnw.cmd`.
 
 - Servicio: `http://localhost:8082`
 - API interactiva (Springdoc): `http://localhost:8082/swagger-ui.html`
-- Contrato OpenAPI publicado por el backend: `http://localhost:8082/openapi.yaml`
-- Salud: `/actuator/health` · Métricas Prometheus: `/actuator/prometheus`
+- Contrato OpenAPI: `http://localhost:8082/openapi.yaml` (también en el repositorio)
+- Salud: `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`
+- Métricas Prometheus: `/actuator/prometheus`
 
-Swagger UI carga el contrato `openapi.yaml` del repositorio. Las operaciones de matchmaking exigen la cabecera `X-Player-Id` (la inyecta el API Gateway tras validar el JWT; el servicio no autentica por sí mismo). El ciclo manual vive en `/internal/v1/matchmaking/cycle` y requiere `X-Internal-Token`.
+Las operaciones de matchmaking exigen la cabecera `X-Player-Id` (la inyecta el API Gateway tras validar el JWT; el servicio no autentica por sí mismo). El ciclo manual vive en `/internal/v1/matchmaking/cycle` y requiere `X-Internal-Token` (variable `INTERNAL_TOKEN`).
+
+## Perfiles
+
+| Perfil | Almacén | Broker | Rating | Servidores | Uso |
+|---|---|---|---|---|---|
+| defecto (sin perfil) | `InMemoryMatchmakingStore` | `InMemoryBrokerClient` | `InMemoryRatingProvider` (+ `CachedRatingProvider` y `MeteredRatingProvider`) | `InMemoryServerAllocator` | Desarrollo y pruebas sin infraestructura |
+| `demo` | `InMemoryMatchmakingStore` | `InMemoryBrokerClient` | `ProgressClient` contra `StubServers` | `OrchestratorHttp` contra `StubServers` | Demostración del flujo completo sin Docker (`StubServers` levanta en `:9091`/`:9092`) |
+| `compose` | `RedisStore` (Redis real, scripts Lua) | `RabbitBrokerClient` + `PartidaFinalizadaListener` | `ProgressClient` contra Progreso real | `OrchestratorHttp` contra game-sim real | Plataforma (`Platform/compose`, imágenes GHCR) |
+
+Banderas: `matchmaking.events.broker=memory|rabbit`, `matchmaking.cycle.full=true|false` (con `true` se activan expiración por `maxWaitSec` y asignación de rating en el ciclo).
 
 ## API
 
-Prefijo `/api/v1/matchmaking` (contrato `01` §5.2). Identidad por cabecera `X-Player-Id`; sin ella → 401 problem+json.
+Prefijo `/api/v1/matchmaking`. Identidad por cabecera `X-Player-Id`; sin ella → 401 problem+json.
 
 | Método | Ruta | Caso de uso | Respuesta |
 |---|---|---|---|
 | `POST` | `/tickets` | `FindMatchUseCase` — encola un grupo de 1 a 5 jugadores | 202 + `TicketResponse` |
-| `GET` | `/tickets/{ticketId}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketResponse` |
+| `GET` | `/tickets/{ticketId}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketResponse` (con `partidaId` y `server` si está `MATCHED`) |
 | `DELETE` | `/tickets/{ticketId}` | `CancelUseCase` — cancela un ticket que sigue en `WAITING` | 204 |
 | `GET` | `/players/me/active-match` | `ReconnectUseCase` — partida activa del solicitante (RF_10) | 200 + `PartidaResponse` (404 si no existe) |
 
-`POST /tickets` acepta (requiere el encabezado `Content-Type: application/json`; `members` debe incluir al jugador de `X-Player-Id`):
+`POST /tickets` acepta (requiere `Content-Type: application/json`; `members` debe incluir al jugador de `X-Player-Id`):
 
 ```json
 {
@@ -42,9 +62,25 @@ Prefijo `/api/v1/matchmaking` (contrato `01` §5.2). Identidad por cabecera `X-P
 }
 ```
 
-Errores (ver `ApiExceptionHandler`, formato RFC 7807 `application/problem+json` con `type/title/status/detail/instance/traceId` y `errors[]` solo en 400): validación → 400 · sin identidad → 401 · ticket ajeno → 403 · ticket o partida inexistente → 404 · transición inválida o conflicto de versión (p. ej. cancelar un ticket ya emparejado) → 409.
+Errores (`ApiExceptionHandler`, RFC 7807 `application/problem+json` con `type/title/status/detail/instance/traceId` y `errors[]` solo en 400): validación → 400 · sin identidad → 401 · ticket ajeno → 403 · ticket o partida inexistente → 404 · transición inválida, jugador ocupado o conflicto de versión → 409.
 
-El ciclo de emparejamiento también se ejecuta automáticamente cada 2 segundos (`CycleScheduler`). Para probarlo manualmente: `POST /internal/v1/matchmaking/cycle` con la cabecera `X-Internal-Token` (valor de `matchmaking.internal-token` / variable `INTERNAL_TOKEN`). Para formar una partida, encola tickets cuyos grupos sumen **exactamente diez jugadores** y compartan modo y región; el ciclo devuelve las partidas creadas, con dos equipos de cinco y una dirección de servidor simulada (`memory://…`). Los partidos Ranked reciben el rating que entrega el adaptador de ratings en memoria (1000 por jugador, configurable en `application.yml`).
+### Probar el flujo completo manualmente
+
+1. Levanta el servicio con el perfil `demo`: `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo`
+2. Encola diez tickets (el ciclo también corre solo cada 2 s):
+
+```bash
+for i in $(seq 1 10); do
+  curl -s -X POST http://localhost:8082/api/v1/matchmaking/tickets \
+    -H "Content-Type: application/json" -H "X-Player-Id: p-$i" \
+    -d "{\"members\":[\"p-$i\"],\"mode\":\"ARCADE\",\"region\":\"sa-east\",\"latencyMs\":38}"
+done
+curl -s -X POST http://localhost:8082/internal/v1/matchmaking/cycle -H "X-Internal-Token: dev-internal-token"
+```
+
+3. Los diez tickets pasan a `MATCHED` con el mismo `partidaId` y se publica `partida.creada` en el broker en memoria (perfil `demo`/defecto). Consulta el estado de cualquiera con `GET /api/v1/matchmaking/tickets/{ticketId}`.
+
+> En el perfil por defecto (sin `demo`), el rating lo entrega `InMemoryRatingProvider` (1000 por defecto, configurable en `matchmaking.rating.default`) y el servidor es simulado (`memory://…`).
 
 ## Estructura
 
@@ -52,65 +88,110 @@ La dependencia sigue `adapter → application → domain`, y se verifica automá
 
 ```text
 src/main/java/com/killerprotocol/matchmaking/
-├── domain/                  # Núcleo de negocio, sin Spring
-│   ├── model/               # Ticket, Party, Partida, Team, GameMode, IDs (records)
-│   ├── state/               # State: TicketState + Waiting, Matched, Cancelled, Expired
-│   ├── policy/              # Strategy: RatingPolicy + Ranked/ArcadePolicy; factories
-│   ├── builder/             # Builder: PartidaBuilder + PartidaClasificatoria/PartidaArcadeBuilder; PartidaBuilderFactory
-│   └── exception/           # TransicionInvalida, AccesoDenegado, TicketNoEncontrado, TicketConflict, PartidaNoActiva
+├── domain/                        # Núcleo de negocio, sin Spring
+│   ├── model/                     # Ticket, Party, Partida, Team, GameMode, IDs (records)
+│   ├── state/                     # State: TicketState + Waiting, Matched, Cancelled, Expired
+│   ├── policy/                    # Strategy: RatingPolicy + Ranked/ArcadePolicy; fábricas
+│   ├── builder/                   # Builder: PartidaBuilder + builders concretos + fábrica
+│   └── exception/                 # Excepciones de dominio (TransicionInvalida, JugadorOcupado, …)
 ├── application/
-│   ├── port/in/             # Puertos de entrada: FindMatch, GetTicket, Cancel, Reconnect, RunCycle UseCase
-│   ├── port/out/            # Puertos de salida: MatchmakingStore, ServerAllocator, EventPublisher, RatingProvider
-│   └── service/             # Servicios de aplicación + MatchBuilder (agrupamiento voraz 5 vs 5, CONTEXTO §9.5)
+│   ├── port/in/                   # FindMatch, GetTicket, Cancel, Reconnect, RunCycle, FinishPartida
+│   ├── port/out/                  # MatchmakingStore, ServerAllocator, EventPublisher, RatingProvider,
+│   │                              #   CycleMetricsCollector, StoreHealth
+│   ├── service/                   # Servicios de aplicación + MatchBuilder (agrupamiento voraz §9.5)
+│   └── event/                     # PartidaCreadaEvent, TicketCanceladoEvent, TicketExpiradoEvent
 ├── adapter/
-│   ├── in/web/              # MatchmakingController, InternalCycleController, ApiExceptionHandler,
-│   │                        # dto/ (CreateTicketRequest, TicketResponse, PartidaResponse, ServerResponse,
-│   │                        # PlayerRatingResponse, ProblemError), filtros: PlayerIdentityFilter,
-│   │                        # InternalTokenFilter, RequestIdFilter
-│   ├── in/scheduler/        # CycleScheduler (@Scheduled cada 2 s)
-│   ├── out/memory/          # Adapter: InMemoryMatchmakingStore, InMemoryServerAllocator, InMemoryEventPublisher
-│   └── out/progress/        # Adapter: InMemoryRatingProvider + Decorator CachedRatingProvider (caché con TTL)
-└── config/                  # MatchmakingConfig: raíz de composición (beans del núcleo); SecurityConfig
+│   ├── in/web/                    # MatchmakingController, InternalCycleController, HealthController,
+│   │                              #   ApiExceptionHandler, filtros (PlayerIdentity, InternalToken, RequestId), dto/
+│   ├── in/scheduler/              # CycleScheduler (@Scheduled cada 2 s, @SchedulerLock)
+│   ├── in/messaging/              # PartidaFinalizadaListener (cola + DLQ, idempotente por eventId)
+│   ├── out/memory/                # InMemoryMatchmakingStore, InMemoryServerAllocator, InMemoryEventPublisher
+│   ├── out/redis/                 # RedisStore (Adapter), RedisClient (Adaptee), InMemoryRedisClient,
+│   │                              #   SpringRedisClient, RedisScripts (commit-match / release-partida Lua)
+│   ├── out/broker/                # BrokerClient, InMemoryBrokerClient, RabbitBrokerClient, BrokerPublisher
+│   ├── out/rabbit/                # (config de topología en config/RabbitMessagingConfig)
+│   ├── out/orchestrator/          # OrchestratorHttp (allocate/release con X-Internal-Token)
+│   ├── out/progress/              # ProgressClient, CachedRatingProvider, MeteredRatingProvider,
+│   │                              #   InMemoryRatingProvider
+│   ├── out/observability/         # MatchmakingMetrics (Micrometer)
+│   └── out/health/                # StoreHealthIndicator (readiness)
+├── config/                        # MatchmakingConfig (raíz de composición), MatchmakingProperties,
+│                                  #   PropertiesConfig, SecurityConfig, RabbitMessagingConfig, ShedLockConfig
+└── demo/                          # StubServers + DemoConfig (perfil demo; HttpServer del JDK)
 ```
 
-## Patrones de diseño
+## Patrones de diseño (tabla patrón → archivo)
 
-Ruta base de los archivos: `src/main/java/com/killerprotocol/matchmaking/`.
+Ruta base: `src/main/java/com/killerprotocol/matchmaking/`. Cada clase lleva un comentario Javadoc `Patrón: <nombre> — rol: <rol>`.
 
-| Patrón | Archivo y clase (rol) |
-|---|---|
-| Strategy | `domain/policy/RatingPolicy.java` (estrategia), `RankedPolicy.java` y `ArcadePolicy.java` (implementaciones); contexto: `application/service/RunCycleService.java`, que elige la política por `GameMode` y la pasa a `MatchBuilder` (que invoca `canMatch` al armar el grupo) |
-| State | `domain/model/Ticket.java` (contexto), `domain/state/TicketState.java` (estado abstracto), `Waiting.java`, `Matched.java`, `Cancelled.java` y `Expired.java` (estados concretos) |
-| Factory Method | `domain/policy/RatingPolicyFactory.java` (Creator, interfaz) + `ConfigRatingPolicyFactory.java` y `FixedRatingPolicyFactory.java` (ConcreteCreators, crean `RatingPolicy`); `domain/builder/PartidaBuilderFactory.java` + `DefaultPartidaBuilderFactory.java` (crean `PartidaBuilder` por modo) |
-| Builder | `domain/builder/PartidaBuilder.java` (interfaz), `PartidaClasificatoriaBuilder.java` y `PartidaArcadeBuilder.java` (builders por etapas); director: `application/service/RunCycleService.java` |
-| Adapter | Puerto `application/port/out/MatchmakingStore.java` → adaptador `adapter/out/memory/InMemoryMatchmakingStore.java`; igual para `ServerAllocator` → `InMemoryServerAllocator` y `EventPublisher` → `InMemoryEventPublisher` |
-| Decorator | Componente `application/port/out/RatingProvider.java`; `adapter/out/progress/CachedRatingProvider.java` (caché con TTL y último valor conocido si el proveedor falla) decorando `InMemoryRatingProvider.java` |
+| Familia | Patrón | Rol | Archivo / clase |
+|---|---|---|---|
+| Creacional | Builder | Product | `domain/model/Partida.java` |
+| | | Builder (interfaz) | `domain/builder/PartidaBuilder.java` |
+| | | Concrete Builders | `domain/builder/PartidaClasificatoriaBuilder.java`, `domain/builder/PartidaArcadeBuilder.java` |
+| | | Director / Client | `application/service/RunCycleService.java` |
+| Creacional | Factory Method | Creator (interfaz) | `domain/policy/RatingPolicyFactory.java` |
+| | | ConcreteCreators | `domain/policy/ConfigRatingPolicyFactory.java`, `domain/policy/FixedRatingPolicyFactory.java` |
+| | | Product / ConcreteProducts | `domain/policy/RatingPolicy.java`, `RankedPolicy.java`, `ArcadePolicy.java` |
+| | | Client | `application/service/RunCycleService.java` |
+| Estructural | Adapter | Target | `application/port/out/MatchmakingStore.java` |
+| | | Adapter | `adapter/out/redis/RedisStore.java` (y `adapter/out/memory/InMemoryMatchmakingStore.java` en memoria) |
+| | | Adaptee | `adapter/out/redis/RedisClient.java` (+ `InMemoryRedisClient.java`, `SpringRedisClient.java`) |
+| | | Client | `application/service/FindMatchService.java`, `CancelService.java`, `ReconnectService.java`, `RunCycleService.java` |
+| Estructural | Decorator | Component | `application/port/out/RatingProvider.java` |
+| | | ConcreteComponent | `adapter/out/progress/ProgressClient.java` (y `InMemoryRatingProvider.java`) |
+| | | ConcreteDecorator | `adapter/out/progress/CachedRatingProvider.java` (último valor conocido), `adapter/out/progress/MeteredRatingProvider.java` (medición de llamadas, §23 escenario 3) |
+| | | Client | `application/service/RunCycleService.java` |
+| Comportamiento | Strategy | Strategy | `domain/policy/RatingPolicy.java` |
+| | | Concrete Strategies | `domain/policy/RankedPolicy.java`, `domain/policy/ArcadePolicy.java` |
+| | | Context | `application/service/RunCycleService.java` (elige la política por `GameMode` y la aplica `MatchBuilder`) |
+| Comportamiento | State | Context | `domain/model/Ticket.java` |
+| | | State | `domain/state/TicketState.java` |
+| | | Concrete States | `domain/state/Waiting.java`, `Matched.java`, `Cancelled.java`, `Expired.java` |
 
 ## Configuración
 
-Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recompilar):
+`src/main/resources/application.yml` (base), `application-demo.yml` y `application-compose.yml` (perfiles). Las claves relevantes (todas bajo el prefijo `matchmaking.*`):
 
 | Clave | Efecto |
 |---|---|
 | `matchmaking.internal-token` | Token esperado en `X-Internal-Token` para `/internal/**` (variable `INTERNAL_TOKEN`; si está vacía, toda llamada interna recibe 401) |
 | `matchmaking.cycle-delay-ms` | Frecuencia del ciclo automático (por defecto 2000 ms) |
-| `matchmaking.maps.ranked` / `matchmaking.maps.arcade` | Mapas elegidos por round-robin según el modo |
-| `matchmaking.rating.default` | Rating que entrega `InMemoryRatingProvider` (por defecto 1000) |
-| `matchmaking.rating.cache-ttl-sec` | TTL de la caché de `CachedRatingProvider` (por defecto 60 s) |
+| `matchmaking.cycle.full` | Activa expiración por `maxWaitSec` y asignación de rating en el ciclo |
+| `matchmaking.events.broker` | `memory` (por defecto) o `rabbit` (perfil compose) |
+| `matchmaking.max-wait-sec.ranked/arcade` | Espera máxima antes de expirar un ticket |
+| `matchmaking.maps.ranked/arcade` | Mapas elegidos por round-robin según el modo |
+| `matchmaking.rating.default` | Rating por defecto cuando Progreso no conoce al jugador (1000) |
+| `matchmaking.rating.cache-ttl-sec` | TTL de la caché de `CachedRatingProvider` (60 s) |
 | `matchmaking.policy.ranked.base-gap` / `growth-per-sec` | Margen de rating: `|Δrating| ≤ baseGap + growth·espera` |
 | `matchmaking.policy.arcade.max-latency-ms` | Latencia máxima para la compatibilidad arcade |
+| `matchmaking.partida-ttl-hours` | TTL de las claves de partida en Redis (3 h) |
+| `matchmaking.clients.max-attempts` / `initial-backoff-ms` | Reintentos con backoff exponencial de los clientes HTTP |
+| `matchmaking.lock.*` | ShedLock del ciclo (solo compose): nombre y `lock-at-most-for` |
+
+Secretos solo por variable de entorno (ver `.env.example`): `INTERNAL_TOKEN`, `RABBITMQ_*`, `REDIS_*`, `PROGRESS_BASE_URL`, `ORCHESTRATOR_BASE_URL`, `PORT`.
 
 ## Pruebas
 
-`./mvnw verify` ejecuta más de 60 pruebas (JUnit 5, AssertJ y ArchUnit) y genera el reporte HTML de JaCoCo:
+`mvnw.cmd verify` ejecuta la suite completa (más de 210 pruebas: JUnit 5, AssertJ, Mockito y ArchUnit) y genera el reporte JaCoCo en `target/site/jacoco/index.html`. Las pruebas `*IT` (Testcontainers) se ejecutan con `-Pintegration` (requiere Docker).
 
-- **Dominio**: `TicketTest`, `PartyTest`, `TicketStateTransitionsTest` (tabla completa de estados y transiciones inválidas), `RankedPolicyTest`, `ArcadePolicyTest`, `RatingPolicyFactoryTest`.
-- **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, expira tickets vencidos, libera el servidor si el commit falla y sobrevive a Progreso caído. Pruebas obligatorias del CONTEXTO §18: `RunCycleServiceRankedTest` (Prueba 4, RF_02 con `RankedPolicy` real), `RunCycleServiceArcadeTest` (Prueba 5, RF_04 con `verifyNoInteractions`) y `RunCycleServiceOpenClosedTest` (Prueba 6, **Abierto/Cerrado**: `AlwaysCompatiblePolicy` nueva solo en pruebas, sin modificar `RunCycleService`).
-- **Servicios**: `MatchBuilderTest` (agrupamiento voraz 5 vs 5 y reparto de parties) y `ReconnectServiceTest` (partida activa por jugador).
-- **Adaptadores**: `CachedRatingProviderTest` (caché, expiración y tolerancia a fallo) e `InMemoryRatingProviderTest`.
-- **API (F2)**: `MatchmakingControllerWebTest` (`@WebMvcTest` con la cadena de seguridad real: 202/204/400/401/403/404/409 en `application/problem+json`) y `MatchmakingApiIntegrationTest` (`@SpringBootTest` de extremo a extremo: identidad, validación, ciclo interno con `X-Internal-Token`).
-- **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out`, que los servicios del núcleo no llevan anotaciones de Spring y que no existen tipos de autenticación propia.
-- El reporte se genera en `target/site/jacoco/index.html`
+- **Dominio**: `TicketTest`, `PartyTest`, `TicketStateTransitionsTest` (Prueba 1, todas las celdas de la tabla de transiciones), `RankedPolicyTest`, `ArcadePolicyTest`, `RatingPolicyFactoryTest` (Prueba 2 + una por fábrica).
+- **Builders**: `PartidaClasificatoriaBuilderTest` (Prueba 3: 10 jugadores, 5+5, serpiente), `PartidaArcadeBuilderTest`.
+- **Servicios**: `CancelServiceTest` (Prueba 9), `MatchmakingUseCasesTest`, `ReconnectServiceTest`, `MatchBuilderTest` (agrupamiento voraz).
+- **Ciclo**: `RunCycleServiceRankedTest` (Prueba 4, RF_02), `RunCycleServiceArcadeTest` (Prueba 5, RF_04 con `verifyNoInteractions`), `RunCycleServiceOpenClosedTest` (Prueba 6, **Abierto/Cerrado** con `AlwaysCompatiblePolicy`), `RunCycleServiceTest` (incluye humo de carga de 2 000 tickets < 500 ms).
+- **Almacén**: `MatchmakingStoreContractTest` y `RedisStoreContractTest` (Prueba 8, contrato genérico contra ambas implementaciones).
+- **Decoradores y clientes**: `CachedRatingProviderTest` (Prueba 7), `MeteredRatingProviderTest` (escenario 3, §23), `InMemoryRatingProviderTest`, `ProgressClientTest`, `OrchestratorHttpTest`.
+- **Eventos**: `BrokerPublisherContractTest` y `PartidaFinalizadaListenerContractTest` (fixtures de `src/test/resources/contract/`).
+- **API**: `MatchmakingControllerWebTest` (`@WebMvcTest`), `MatchmakingApiIntegrationTest` (extremo a extremo), `PlayerIdentityFilterTest`, `ObservabilityTest` (X-Request-Id, readiness/liveness, `/actuator/prometheus`).
+- **Demo**: `DemoSmokeTest` (10 tickets → ciclo → `MATCHED` + `partida.creada`; el ciclo sobrevive a Progreso caído).
+- **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit).
+- **Integración** (`-Pintegration`): `RedisStoreIT` (dos hilos no emparejan el mismo ticket) y `RabbitBrokerClientIT` (Testcontainers).
+
+## Documentación adicional
+
+- `docs/CAMBIOS_AL_DISENO.md`: divergencias entre el código y los diagramas/nombres del glosario (CONTEXTO §5/§5.1), para actualizar el informe.
+- `postman/`: colección y entorno de Postman (rutas actuales del contrato; el ciclo interno requiere `X-Internal-Token`).
+- Plan y contratos (modo privado del equipo): `.env/P03-matchmaking.md` y `.env/01-CONTRATOS-COMUNES.md`.
 
 ## Contribuidores
 
