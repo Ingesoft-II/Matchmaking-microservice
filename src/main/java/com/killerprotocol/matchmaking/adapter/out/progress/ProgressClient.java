@@ -8,8 +8,11 @@ import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import com.killerprotocol.matchmaking.domain.exception.RatingUnavailableException;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import java.time.Duration;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +47,17 @@ public class ProgressClient implements RatingProvider {
             @Value("${progress.connect-timeout-ms:500}") int connectTimeoutMs,
             @Value("${progress.read-timeout-ms:1500}") int readTimeoutMs,
             MatchmakingProperties properties) {
+        this(baseUrl, connectTimeoutMs, readTimeoutMs, properties, Optional.empty());
+    }
+
+    @Autowired
+    public ProgressClient(
+            @Value("${progress.base-url:http://localhost:9091}") String baseUrl,
+            @Value("${progress.connect-timeout-ms:500}") int connectTimeoutMs,
+            @Value("${progress.read-timeout-ms:1500}") int readTimeoutMs,
+            MatchmakingProperties properties,
+            @Qualifier("progresoBaseUrl") Optional<String> progresoBaseUrl) {
+        String urlEfectiva = progresoBaseUrl.filter(s -> !s.isBlank()).orElse(baseUrl);
         this.internalToken = properties.internalToken();
         this.defaultRating = properties.rating().defaultRating();
         this.maxAttempts = Math.max(1, properties.clients().maxAttempts());
@@ -52,7 +66,7 @@ public class ProgressClient implements RatingProvider {
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.restClient = RestClient.builder()
-                .baseUrl(baseUrl)
+                .baseUrl(urlEfectiva)
                 .requestFactory(factory)
                 .build();
     }

@@ -68,6 +68,21 @@ class OrchestratorHttpTest {
     }
 
     @Test
+    void elCicloSigueCuandoNoHayServidor() {
+        stubs.setOrquestadorStatus(StubServers.Status.SERVER_UNAVAILABLE);
+        try {
+            assertThatThrownBy(() -> allocator.allocate("sa-east"))
+                    .isInstanceOf(NoServerAvailableException.class);
+            stubs.setOrquestadorStatus(StubServers.Status.OK);
+            ServerInfo server = allocator.allocate("sa-east");
+            assertThat(server).isNotNull();
+            assertThat(stubs.reservasActivas()).isEqualTo(1);
+        } finally {
+            stubs.setOrquestadorStatus(StubServers.Status.OK);
+        }
+    }
+
+    @Test
     void lanzaIllegalArgumentExceptionCuandoLaRegionEsVacia() {
         assertThatThrownBy(() -> allocator.allocate(" "))
                 .isInstanceOf(IllegalArgumentException.class);

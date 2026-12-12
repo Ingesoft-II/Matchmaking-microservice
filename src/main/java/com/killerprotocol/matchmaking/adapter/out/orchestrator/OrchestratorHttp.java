@@ -8,8 +8,11 @@ import com.killerprotocol.matchmaking.domain.exception.NoServerAvailableExceptio
 import com.killerprotocol.matchmaking.domain.model.ServerInfo;
 import com.killerprotocol.matchmaking.config.MatchmakingProperties;
 import java.time.Duration;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -48,6 +51,17 @@ public class OrchestratorHttp implements ServerAllocator {
             @Value("${orchestrator.connect-timeout-ms:500}") int connectTimeoutMs,
             @Value("${orchestrator.read-timeout-ms:1500}") int readTimeoutMs,
             MatchmakingProperties properties) {
+        this(baseUrl, connectTimeoutMs, readTimeoutMs, properties, Optional.empty());
+    }
+
+    @Autowired
+    public OrchestratorHttp(
+            @Value("${orchestrator.base-url:http://localhost:9092}") String baseUrl,
+            @Value("${orchestrator.connect-timeout-ms:500}") int connectTimeoutMs,
+            @Value("${orchestrator.read-timeout-ms:1500}") int readTimeoutMs,
+            MatchmakingProperties properties,
+            @Qualifier("orchestratorBaseUrl") Optional<String> orchestratorBaseUrl) {
+        String urlEfectiva = orchestratorBaseUrl.filter(s -> !s.isBlank()).orElse(baseUrl);
         this.internalToken = properties.internalToken();
         this.maxAttempts = Math.max(1, properties.clients().maxAttempts());
         this.initialBackoff = properties.clientsInitialBackoff();
@@ -55,7 +69,7 @@ public class OrchestratorHttp implements ServerAllocator {
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.restClient = RestClient.builder()
-                .baseUrl(baseUrl)
+                .baseUrl(urlEfectiva)
                 .requestFactory(factory)
                 .build();
     }

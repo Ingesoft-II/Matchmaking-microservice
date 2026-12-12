@@ -1,6 +1,7 @@
 package com.killerprotocol.matchmaking.demo;
 
 import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -12,8 +13,9 @@ public class DemoConfig {
     private StubServers stubServers;
 
     @Bean
-    public StubServers stubServers() {
-        stubServers = new StubServers(9091, 9092);
+    public StubServers stubServers(@Value("${stub.progreso.port:9091}") int progresoPort,
+                                   @Value("${stub.orquestador.port:9092}") int orquestadorPort) {
+        stubServers = new StubServers(progresoPort, orquestadorPort);
         stubServers.start();
         return stubServers;
     }
