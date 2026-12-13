@@ -3,6 +3,7 @@ package com.killerprotocol.matchmaking.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.killerprotocol.matchmaking.adapter.out.rabbit.RabbitBrokerClient;
+import com.killerprotocol.matchmaking.support.TestProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.DirectExchange;
@@ -12,6 +13,7 @@ import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.boot.autoconfigure.amqp.RabbitProperties;
+import org.springframework.retry.backoff.ExponentialBackOffPolicy;
 
 class RabbitMessagingConfigTest {
 
@@ -57,6 +59,24 @@ class RabbitMessagingConfigTest {
         assertThat(exchangeDlq.getName()).isEqualTo("killer.matchmaking.dlq");
         assertThat(binding.getDestination()).isEqualTo(dlq.getName());
         assertThat(binding.getRoutingKey()).isEqualTo("matchmaking.partida.finalizada.dlq");
+    }
+
+    @Test
+    void laColaDePartidaFinalizadaDeadLetteraAlExchangeDlq() {
+        Queue cola = config.colaPartidaFinalizada();
+
+        assertThat(cola.getArguments())
+                .as("Tras agotar los reintentos el mensaje debe llegar a la DLQ (01 §7)")
+                .containsEntry("x-dead-letter-exchange", "killer.matchmaking.dlq")
+                .containsEntry("x-dead-letter-routing-key", "matchmaking.partida.finalizada.dlq");
+    }
+
+    @Test
+    void elTemplateDeReintentosUsaEsperaExponencialCreciente() {
+        ExponentialBackOffPolicy backOff = RabbitMessagingConfig.esperaExponencial(TestProperties.porDefecto());
+
+        assertThat(backOff.getInitialInterval()).isEqualTo(200L);
+        assertThat(backOff.getMultiplier()).isEqualTo(2.0);
     }
 
     @Test

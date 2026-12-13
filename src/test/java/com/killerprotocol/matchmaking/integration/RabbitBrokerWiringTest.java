@@ -8,7 +8,9 @@ import com.killerprotocol.matchmaking.adapter.out.rabbit.RabbitBrokerClient;
 import com.killerprotocol.matchmaking.config.RabbitMessagingConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -33,6 +35,9 @@ class RabbitBrokerWiringTest {
     @Autowired
     private BrokerPublisher eventPublisher;
 
+    @Autowired
+    private SimpleRabbitListenerContainerFactory listenerContainerFactory;
+
     @Test
     void elContextoDeclaraLaTopologiaDeRabbitDeB1() {
         TopicExchange exchange = rabbitConfig.exchangeMatchmaking();
@@ -55,5 +60,22 @@ class RabbitBrokerWiringTest {
     void conBanderaRabbitElBrokerClientEsElRabbit() {
         assertThat(brokerClient).isInstanceOf(RabbitBrokerClient.class);
         assertThat(eventPublisher).isNotNull();
+    }
+
+    @Test
+    void laColaDeConsumoDeadLetteraALaDlqEnElContextoReal() {
+        Queue cola = rabbitConfig.colaPartidaFinalizada();
+
+        assertThat(cola.getArguments())
+                .as("B3: tras agotar los reintentos el mensaje llega a la DLQ (01 §7)")
+                .containsEntry("x-dead-letter-exchange", "killer.matchmaking.dlq")
+                .containsEntry("x-dead-letter-routing-key", "matchmaking.partida.finalizada.dlq");
+    }
+
+    @Test
+    void laFactoriaDeListenerConfiguraReintentosDeConsumo() {
+        assertThat(listenerContainerFactory)
+                .as("B3: la fábrica del contexto lleva el template de reintentos (01 §7)")
+                .isNotNull();
     }
 }

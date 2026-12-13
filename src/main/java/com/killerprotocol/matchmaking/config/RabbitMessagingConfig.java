@@ -6,6 +6,7 @@ import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
@@ -17,6 +18,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.retry.backoff.ExponentialBackOffPolicy;
+import org.springframework.retry.policy.SimpleRetryPolicy;
+import org.springframework.retry.support.RetryTemplate;
 
 @Configuration
 @ConditionalOnProperty(name = "matchmaking.events.broker", havingValue = "rabbit")
@@ -25,6 +29,8 @@ public class RabbitMessagingConfig {
     public static final String COLA_PARTIDA_FINALIZADA = "matchmaking.partida.finalizada";
     public static final String DLQ_PARTIDA_FINALIZADA = "matchmaking.partida.finalizada.dlq";
     public static final String EXCHANGE_DLQ = "killer.matchmaking.dlq";
+
+    private static final double RETRY_MULTIPLIER = 2.0;
 
     @Bean
     public TopicExchange exchangeMatchmaking() {
@@ -38,7 +44,10 @@ public class RabbitMessagingConfig {
 
     @Bean
     public Queue colaPartidaFinalizada() {
-        return new Queue(COLA_PARTIDA_FINALIZADA, true);
+        return QueueBuilder.durable(COLA_PARTIDA_FINALIZADA)
+                .deadLetterExchange(EXCHANGE_DLQ)
+                .deadLetterRoutingKey(DLQ_PARTIDA_FINALIZADA)
+                .build();
     }
 
     @Bean
@@ -86,10 +95,27 @@ public class RabbitMessagingConfig {
     @Bean
     @ConditionalOnMissingBean(SimpleRabbitListenerContainerFactory.class)
     public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
-            CachingConnectionFactory connectionFactory) {
+            CachingConnectionFactory connectionFactory,
+            MatchmakingProperties properties) {
         SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
         factory.setConnectionFactory(connectionFactory);
+        factory.setRetryTemplate(retryTemplate(properties));
+        factory.setDefaultRequeueRejected(false);
         return factory;
+    }
+
+    static RetryTemplate retryTemplate(MatchmakingProperties properties) {
+        RetryTemplate template = new RetryTemplate();
+        template.setRetryPolicy(new SimpleRetryPolicy(properties.events().maxAttempts()));
+        template.setBackOffPolicy(esperaExponencial(properties));
+        return template;
+    }
+
+    static ExponentialBackOffPolicy esperaExponencial(MatchmakingProperties properties) {
+        ExponentialBackOffPolicy backOff = new ExponentialBackOffPolicy();
+        backOff.setInitialInterval(properties.eventsInitialBackoff().toMillis());
+        backOff.setMultiplier(RETRY_MULTIPLIER);
+        return backOff;
     }
 
     @Bean
