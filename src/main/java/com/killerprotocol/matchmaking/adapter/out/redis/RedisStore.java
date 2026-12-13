@@ -264,26 +264,48 @@ public class RedisStore implements MatchmakingStore, StoreHealth {
 
     @Override
     public void releasePartida(PartidaId partidaId, List<PlayerId> jugadores) {
-        if (partidaId == null || jugadores == null || jugadores.isEmpty()) {
+        if (partidaId == null) {
             return;
         }
-        List<String> clavesJugadores = jugadores.stream().map(this::claveJugadorPartida).toList();
+        List<PlayerId> aLiberar = jugadores == null ? List.of() : List.copyOf(jugadores);
+
+        List<String> claves = new ArrayList<>();
+        claves.add(clavePartida(partidaId));
+        for (PlayerId jugador : aLiberar) {
+            claves.add(claveJugadorPartida(jugador));
+        }
+
         if (redis instanceof SpringRedisClient cliente) {
-            List<String> claves = new ArrayList<>();
-            claves.add(clavePartida(partidaId));
-            claves.addAll(clavesJugadores);
             cliente.releasePartida(claves, List.of(partidaId.value(), String.valueOf(ttlPartidaMs / 1000)));
+        } else {
+            for (PlayerId jugador : aLiberar) {
+                redis.del(claveJugadorPartida(jugador));
+            }
+            redis.set(clavePartida(partidaId) + ":terminada", "1", Duration.ofMillis(ttlPartidaMs));
+        }
+
+        for (PlayerId jugador : aLiberar) {
+            retirarTicketDePartida(jugador, partidaId);
+        }
+    }
+
+    private void retirarTicketDePartida(PlayerId jugador, PartidaId partidaId) {
+        String ticketId = redis.get(claveJugadorTicket(jugador));
+        if (ticketId == null || ticketId.isBlank()) {
             return;
         }
-        for (String clave : clavesJugadores) {
-            redis.del(clave);
+        String claveTicket = claveTicket(new TicketId(ticketId));
+        Map<String, String> campos = redis.hgetAll(claveTicket);
+        if (campos.isEmpty() || !partidaId.value().equals(campos.getOrDefault("partidaId", ""))) {
+            return;
         }
+        redis.del(claveTicket);
+        redis.del(claveJugadorTicket(jugador));
     }
 
     @Override
     public boolean disponible() {
         try {
-            // Operación de solo lectura barata: confirma que Redis responde.
             redis.hgetAll(PREFIJO_COLA + GameMode.ARCADE.name());
             return true;
         } catch (RuntimeException e) {

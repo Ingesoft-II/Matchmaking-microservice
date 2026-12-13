@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
@@ -105,7 +106,29 @@ public class InMemoryMatchmakingStore implements MatchmakingStore, StoreHealth {
 
     @Override
     public void releasePartida(PartidaId partidaId, List<PlayerId> jugadores) {
-        matches.remove(partidaId);
+        if (partidaId == null) {
+            return;
+        }
+        commitLock.lock();
+        try {
+            matches.remove(partidaId);
+            if (jugadores == null || jugadores.isEmpty()) {
+                return;
+            }
+            Set<PlayerId> aLiberar = Set.copyOf(jugadores);
+            tickets.entrySet().removeIf(entry -> perteneceAPartidaLiberada(entry.getValue(), partidaId, aLiberar));
+        } finally {
+            commitLock.unlock();
+        }
+    }
+
+    private boolean perteneceAPartidaLiberada(Ticket ticket, PartidaId partidaId, Set<PlayerId> aLiberar) {
+        boolean referenciaLaPartida = ticket.partidaId() != null
+                && ticket.partidaId().equals(partidaId);
+        if (!referenciaLaPartida) {
+            return false;
+        }
+        return ticket.party().members().stream().anyMatch(aLiberar::contains);
     }
 
     @Override

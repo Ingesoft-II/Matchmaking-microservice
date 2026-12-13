@@ -7,6 +7,7 @@ import com.killerprotocol.matchmaking.domain.model.PartidaId;
 import com.killerprotocol.matchmaking.domain.model.PlayerId;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
@@ -51,23 +52,41 @@ public class PartidaFinalizadaListener {
             log.warn("Evento partida.finalizada sin eventId; se descarta.");
             return;
         }
+
+        if (evento.partidaId() == null || evento.partidaId().isBlank()) {
+            throw new IllegalArgumentException(
+                    "Evento partida.finalizada sin partidaId (eventId=" + evento.eventId() + ").");
+        }
+        List<PlayerId> jugadores = jugadoresDelEvento(evento);
+        if (jugadores.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Evento partida.finalizada sin jugadores (eventId=" + evento.eventId() + ").");
+        }
+
         if (!procesados.add(evento.eventId())) {
             log.info("Evento {} ya procesado; se ignora (idempotencia).", evento.eventId());
             return;
         }
-        List<PlayerId> jugadores = Stream.concat(
-                evento.teamA().stream(),
-                evento.teamB().stream())
-                .map(p -> new PlayerId(p.playerId()))
-                .toList();
         try {
             finishPartida.onPartidaFinalizada(new PartidaId(evento.partidaId()), jugadores);
             log.info("Partida {} finalizada; {} jugadores liberados.",
                     evento.partidaId(), jugadores.size());
         } catch (RuntimeException e) {
+            // Si falla el procesamiento, el eventId vuelve a estar disponible para reintentos (C.4).
             procesados.remove(evento.eventId());
             throw e;
         }
+    }
+
+    private List<PlayerId> jugadoresDelEvento(PartidaFinalizadaEvent evento) {
+        Stream<PlayerEntry> equipoA = evento.teamA() == null ? Stream.empty() : evento.teamA().stream();
+        Stream<PlayerEntry> equipoB = evento.teamB() == null ? Stream.empty() : evento.teamB().stream();
+        return Stream.concat(equipoA, equipoB)
+                .filter(Objects::nonNull)
+                .map(PartidaFinalizadaListener.PlayerEntry::playerId)
+                .filter(id -> id != null && !id.isBlank())
+                .map(PlayerId::new)
+                .toList();
     }
 
     @RabbitListener(queues = "matchmaking.partida.finalizada")

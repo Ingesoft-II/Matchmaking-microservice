@@ -158,6 +158,78 @@ abstract class MatchmakingStoreContract {
                 .isEqualTo("WAITING");
     }
 
+    // -- releasePartida --------------------------------------------------
+
+    @Test
+    void releasePartidaLiberaAlJugadorParaVolverAEncolar() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+        assertThat(store.findActiveMatch(new PlayerId("p-1"))).isPresent();
+
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+
+        assertThat(store.findActiveMatch(new PlayerId("p-1")))
+                .as("La partida ya no está activa (RF_10)")
+                .isEmpty();
+        assertThat(store.findActiveTicketOf(new PlayerId("p-1")))
+                .as("El jugador no sigue ocupado: puede volver a hacer cola (B2)")
+                .isEmpty();
+    }
+
+    @Test
+    void releasePartidaEsIdempotente() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+
+        assertThat(store.findActiveMatch(new PlayerId("p-1"))).isEmpty();
+        assertThat(store.findActiveTicketOf(new PlayerId("p-1"))).isEmpty();
+        assertThat(store.findById(new TicketId("t-1"))).isEmpty();
+    }
+
+    @Test
+    void releasePartidaDeUnaPartidaInexistenteEsInocuaYNoRompeElAlmacen() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+
+        store.releasePartida(new PartidaId("partida-que-no-existe"), List.of(new PlayerId("p-1")));
+
+        assertThat(store.findById(new TicketId("t-1"))).isPresent();
+        assertThat(store.findWaiting(GameMode.ARCADE)).isEmpty();
+    }
+
+    @Test
+    void releasePartidaConJugadoresVaciosNoLanzaExcepcion() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+
+        store.releasePartida(new PartidaId("partida-x"), List.of());
+
+        assertThat(store.findById(new TicketId("t-1"))).isPresent();
+    }
+
+    @Test
+    void releasePartidaPermiteGuardarUnNuevoTicketDelMismoJugador() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+
+        Ticket nuevo = ticket("t-2", "p-1");
+        store.save(nuevo);
+
+        assertThat(store.findById(new TicketId("t-2"))).isPresent();
+        assertThat(store.findWaiting(GameMode.ARCADE))
+                .extracting(t -> t.id().value())
+                .contains("t-2");
+    }
+
     // -- utilidades -----------------------------------------------------------
 
     protected Ticket ticket(String id, String jugador) {
