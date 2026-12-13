@@ -3,29 +3,36 @@
 # =============================================================================
 # Levanta el stack completo (matchmaking + Redis + RabbitMQ) con un solo comando:
 #
-#   docker compose up -d
+#   docker compose pull && docker compose up -d
 #
 # Perfil demo:
 #   docker compose --profile demo up -d
+#
+# Reconstruir desde el código local:
+#   docker compose up -d --build
+#
+# Forzar la descarga aunque la etiqueta ya exista en el host:
+#   COMPOSE_PULL_POLICY=always docker compose up -d
 # =============================================================================
 
 name: matchmaking
 
-x-common-env: &common-env
+x-service: &service
   env_file:
     - path: env.properties
       required: true
+  image: ${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-0.0.1-SNAPSHOT}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  pull_policy: ${COMPOSE_PULL_POLICY:-missing}
 
 services:
   # ---------------------------------------------------------------------------
   # SERVICIO MATCHMAKING
   # ---------------------------------------------------------------------------
   matchmaking:
-    <<: *common-env
-    image: ${USE_PUBLISHED_IMAGE:+${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-latest}}
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *service
     container_name: matchmaking-service
     restart: unless-stopped
     ports:
@@ -93,11 +100,7 @@ services:
       - compose
 
   matchmaking-demo:
-    <<: *common-env
-    image: ${USE_PUBLISHED_IMAGE:+${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-latest}}
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *service
     container_name: matchmaking-demo
     restart: unless-stopped
     ports:

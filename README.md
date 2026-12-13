@@ -208,17 +208,17 @@ Si `env.properties` no existe, Docker Compose falla con un mensaje claro indican
 
 ## Despliegue con Docker
 
-### Docker Compose (recomendado)
+### Docker Compose con imagen versionada (recomendado)
 
-El proyecto incluye [`docker-compose.yml`](docker-compose.yml) para levantar el stack completo (matchmaking + Redis + RabbitMQ) con un solo comando.
+El proyecto incluye [`docker-compose.yml`](docker-compose.yml) para levantar el stack completo (matchmaking + Redis + RabbitMQ) con un solo comando. Por defecto el microservicio **no se compila**: el compose consume la **imagen versionada publicada en GHCR** por [`.github/workflows/docker.yml`](.github/workflows/docker.yml).
 
 ```bash
 # 1. Crear env.properties desde el ejemplo
 cp env.properties.example env.properties
 #    Edita el archivo con tus valores (INTERNAL_TOKEN es obligatorio)
 
-# 2. Levantar el stack (perfil compose: Redis + RabbitMQ reales)
-docker compose up -d
+# 2. Descargar la imagen versionada y levantar el stack (perfil compose)
+docker compose pull && docker compose up -d
 
 # 3. Verificar que el servicio esté saludable
 curl http://localhost:8082/actuator/health/readiness
@@ -230,23 +230,39 @@ docker compose logs -f matchmaking
 docker compose down
 ```
 
+**Versionar el despliegue** sin editar archivos: la etiqueta por defecto es la versión declarada en `pom.xml` (`0.0.1-SNAPSHOT`), configurable con `GHCR_TAG` en `env.properties` o en la shell. El workflow publica esa etiqueta en cada ejecución, así que subir la versión del POM basta para que el despliegue la recoja con `docker compose pull`.
+
+| Etiqueta | Cuándo se publica | Uso |
+|---|---|---|
+| `0.0.1-SNAPSHOT` | siempre (versión del POM) | valor por defecto; se actualiza con cada push a `main` |
+| `latest` | solo en `main` | última imagen publicada |
+| `v0.8.0` | solo en tags git `v*` | release inmutable |
+| `sha-<corto>` | siempre | commit concreto (inmutable) |
+
+```bash
+# Fijar una release o un commit concreto
+GHCR_TAG=v0.8.0 docker compose pull && docker compose up -d
+GHCR_TAG=sha-ab12cd3 docker compose pull && docker compose up -d
+
+# Forzar la descarga aunque la etiqueta ya exista en el host
+COMPOSE_PULL_POLICY=always docker compose up -d
+
+# Consultar la imagen resuelta por el compose
+docker compose config | findstr image     # Windows
+docker compose config | grep image        # Linux/macOS
+```
+
+**Construir desde el código local** (en lugar de descargar la imagen):
+
+```bash
+docker compose up -d --build
+```
+
 **Modo demo** (un solo contenedor, sin infraestructura externa):
 
 ```bash
 docker compose --profile demo up -d
 ```
-
-**Usar la imagen publicada en ghcr.io** (sin construir localmente):
-
-Define en `env.properties` (o exporta en tu shell):
-
-```bash
-USE_PUBLISHED_IMAGE=true
-# GHCR_IMAGE=ghcr.io/ingesoft-ii/matchmaking-microservice  # opcional
-# GHCR_TAG=latest                                          # opcional
-```
-
-Luego `docker compose up -d` descarga la imagen publicada en lugar de construirla. El modo local/build es el predeterminado (`USE_PUBLISHED_IMAGE` vacío o `false`).
 
 > **Nota sobre la plataforma:** este compose levanta solo las dependencias autónomas del servicio (Redis y RabbitMQ) y el propio microservicio. La comunicación con los demás microservicios pasa por el **API Gateway** de la plataforma: configura `PROGRESS_BASE_URL` y `ORCHESTRATOR_BASE_URL` en `env.properties` apuntando al Gateway (o a los servicios en desarrollo local), no a contenedores de este compose.
 
@@ -254,7 +270,9 @@ Luego `docker compose up -d` descarga la imagen publicada en lugar de construirl
 
 La imagen es multistage (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), ejecuta como usuario sin privilegios (uid 1001), usa [`docker-entrypoint.sh`](docker-entrypoint.sh) para validar las variables obligatorias en runtime y tiene `HEALTHCHECK` contra `/actuator/health/readiness`. Ningún secreto se hornea en la imagen: las credenciales de build pasan por BuildKit secrets (`--secret id=maven_settings`) y las de runtime exclusivamente por entorno (`env_file`).
 
-El workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) construye y publica la imagen en `ghcr.io/ingesoft-ii/matchmaking-microservice` con las etiquetas `sha-<corto>`, `latest` (solo `main`) y la versión del POM, usando el token automático del repositorio (`GITHUB_TOKEN`) para autenticarse en GHCR.
+El workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) resuelve la versión declarada en `pom.xml`, construye la imagen y la publica en `ghcr.io/ingesoft-ii/matchmaking-microservice` con las etiquetas `sha-<corto>`, `<versión-del-POM>` (la que consume el compose por defecto), `latest` (solo `main`) y la etiqueta git en los tags `v*`, usando el token automático del repositorio (`GITHUB_TOKEN`) para autenticarse en GHCR.
+
+Al subir la versión del POM, la nueva etiqueta se publica sola: el compose la resuelve automáticamente al ejecutar `docker compose pull`.
 
 **Verificar la imagen publicada:**
 
@@ -291,7 +309,7 @@ curl -s -X POST http://localhost:8082/internal/v1/matchmaking/cycle -H "X-Intern
 - Documentación privada del equipo (carpeta `.env/`, ignorada por git): `.env/CAMBIOS_AL_DISENO.md`, `.env/P03-matchmaking.md` y `.env/01-CONTRATOS-COMUNES.md`.
 - `postman/`: colección y entorno de Postman (rutas actuales del contrato; el ciclo interno requiere `X-Internal-Token`).
 - `env.properties.example`: plantilla de configuración; cópiala como `env.properties` (ignorada por git) para ejecutar con Docker Compose.
-- `docker-compose.yml`: stack completo (matchmaking + Redis + RabbitMQ); modo build local o imagen ghcr.io según `USE_PUBLISHED_IMAGE`.
+- `docker-compose.yml`: stack completo (matchmaking + Redis + RabbitMQ); consume la imagen versionada de ghcr.io (`GHCR_IMAGE`:`GHCR_TAG`, por defecto la versión del POM) y permite construir en local con `--build`.
 - `docker-entrypoint.sh`: entrypoint del contenedor; valida `INTERNAL_TOKEN` y arranca la aplicación.
 
 ## Contribuidores
