@@ -169,7 +169,26 @@ Ruta base: `src/main/java/com/killerprotocol/matchmaking/`. Cada clase lleva un 
 | `matchmaking.clients.max-attempts` / `initial-backoff-ms` | Reintentos con backoff exponencial de los clientes HTTP |
 | `matchmaking.lock.*` | ShedLock del ciclo (solo compose): nombre y `lock-at-most-for` |
 
-Secretos solo por variable de entorno (ver `.env.example`): `INTERNAL_TOKEN`, `RABBITMQ_*`, `REDIS_*`, `PROGRESS_BASE_URL`, `ORCHESTRATOR_BASE_URL`, `PORT`.
+Secretos solo por variable de entorno (ver [`env.properties.example`](env.properties.example)): `INTERNAL_TOKEN`, `RABBITMQ_*`, `REDIS_*`, `PROGRESS_BASE_URL`, `ORCHESTRATOR_BASE_URL`, `PORT`.
+
+### Configuración con `env.properties`
+
+El servicio consume sus variables desde el archivo `env.properties` en la raíz del proyecto. Este archivo **no se versiona** (está en `.gitignore`) y se carga en los contenedores mediante `env_file` de Docker Compose.
+
+```bash
+# 1. Crear el archivo desde el ejemplo
+cp env.properties.example env.properties
+
+# 2. Editar con tus valores reales
+#    - INTERNAL_TOKEN (obligatorio)
+#    - RABBITMQ_USERNAME / RABBITMQ_PASSWORD (si usas RabbitMQ)
+#    - SPRING_PROFILES_ACTIVE (compose o demo)
+
+# 3. Levantar el stack
+docker compose up -d
+```
+
+Si `env.properties` no existe, Docker Compose falla con un mensaje claro indicando que lo crees desde el ejemplo.
 
 ## Pruebas
 
@@ -187,49 +206,93 @@ Secretos solo por variable de entorno (ver `.env.example`): `INTERNAL_TOKEN`, `R
 - **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit).
 - **Integración** (`-Pintegration`): `RedisStoreIT` (dos hilos no emparejan el mismo ticket) y `RabbitBrokerClientIT` (Testcontainers).
 
-## Despliegue con Docker (B9)
+## Despliegue con Docker
 
-Imagen multistage (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), usuario no root, `ARG PORT=8082`
-y `HEALTHCHECK` contra `/actuator/health/readiness` con `start-period=30s` (CONTEXTO §C.9/§C.13).
-El workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) publica la imagen en
-`ghcr.io/ingesoft-ii/matchmaking-microservice` con las etiquetas `sha-<corto>`, `latest` (solo `main`)
-y la versión; el compose de `Platform` fija la etiqueta y **no** publica puerto al host (salvo perfil
-`debug`).
+### Docker Compose (recomendado)
+
+El proyecto incluye [`docker-compose.yml`](docker-compose.yml) para levantar el stack completo (matchmaking + Redis + RabbitMQ) con un solo comando.
 
 ```bash
-# 1. Construir la imagen (perfil demo: StubServers en :9091/:9092, todo en memoria)
-docker build -t matchmaking-microservice:local .
+# 1. Crear env.properties desde el ejemplo
+cp env.properties.example env.properties
+#    Edita el archivo con tus valores (INTERNAL_TOKEN es obligatorio)
 
-# 2. Arrancar y esperar el health check (readiness incluye el indicador matchmakingStore)
-docker run --rm -d --name mm -p 8082:8082 \
-  -e INTERNAL_TOKEN=dev-internal-token \
-  -e SPRING_PROFILES_ACTIVE=demo \
-  matchmaking-microservice:local
+# 2. Levantar el stack (perfil compose: Redis + RabbitMQ reales)
+docker compose up -d
 
-# 3. Comprobar que el contenedor pasa a `healthy`
-docker inspect --format '{{.State.Health.Status}}' mm     # → healthy
+# 3. Verificar que el servicio esté saludable
+curl http://localhost:8082/actuator/health/readiness
 
-# 4. Criterio B9: diez jugadores simulados forman una partida
+# 4. Ver logs en tiempo real
+docker compose logs -f matchmaking
+
+# 5. Detener el stack
+docker compose down
+```
+
+**Modo demo** (un solo contenedor, sin infraestructura externa):
+
+```bash
+docker compose --profile demo up -d
+```
+
+**Usar la imagen publicada en ghcr.io** (sin construir localmente):
+
+Define en `env.properties` (o exporta en tu shell):
+
+```bash
+USE_PUBLISHED_IMAGE=true
+# GHCR_IMAGE=ghcr.io/ingesoft-ii/matchmaking-microservice  # opcional
+# GHCR_TAG=latest                                          # opcional
+```
+
+Luego `docker compose up -d` descarga la imagen publicada en lugar de construirla. El modo local/build es el predeterminado (`USE_PUBLISHED_IMAGE` vacío o `false`).
+
+> **Nota sobre la plataforma:** este compose levanta solo las dependencias autónomas del servicio (Redis y RabbitMQ) y el propio microservicio. La comunicación con los demás microservicios pasa por el **API Gateway** de la plataforma: configura `PROGRESS_BASE_URL` y `ORCHESTRATOR_BASE_URL` en `env.properties` apuntando al Gateway (o a los servicios en desarrollo local), no a contenedores de este compose.
+
+### Imagen Docker
+
+La imagen es multistage (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), ejecuta como usuario sin privilegios (uid 1001), usa [`docker-entrypoint.sh`](docker-entrypoint.sh) para validar las variables obligatorias en runtime y tiene `HEALTHCHECK` contra `/actuator/health/readiness`. Ningún secreto se hornea en la imagen: las credenciales de build pasan por BuildKit secrets (`--secret id=maven_settings`) y las de runtime exclusivamente por entorno (`env_file`).
+
+El workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) construye y publica la imagen en `ghcr.io/ingesoft-ii/matchmaking-microservice` con las etiquetas `sha-<corto>`, `latest` (solo `main`) y la versión del POM, usando el token automático del repositorio (`GITHUB_TOKEN`) para autenticarse en GHCR.
+
+**Verificar la imagen publicada:**
+
+```bash
+# Inspeccionar las capas de la imagen (debe mostrar usuario no root y sin secretos)
+docker pull ghcr.io/ingesoft-ii/matchmaking-microservice:latest
+docker history ghcr.io/ingesoft-ii/matchmaking-microservice:latest
+
+# Verificar el usuario del contenedor
+docker inspect ghcr.io/ingesoft-ii/matchmaking-microservice:latest --format '{{.Config.User}}'
+# Salida esperada: app (uid 1001)
+
+# Verificar que no hay variables de entorno con secretos
+docker inspect ghcr.io/ingesoft-ii/matchmaking-microservice:latest --format '{{.Config.Env}}'
+```
+
+### Criterio B9: diez jugadores forman una partida
+
+```bash
+# Con el stack levantado (compose o demo):
 for i in $(seq 1 10); do
   curl -s -X POST http://localhost:8082/api/v1/matchmaking/tickets \
     -H "Content-Type: application/json" -H "X-Player-Id: p-$i" \
     -d "{\"members\":[\"p-$i\"],\"mode\":\"ARCADE\",\"region\":\"sa-east\",\"latencyMs\":38}"
 done
 curl -s -X POST http://localhost:8082/internal/v1/matchmaking/cycle -H "X-Internal-Token: dev-internal-token"
-# Los diez tickets quedan MATCHED con el mismo partidaId (consulta: GET /api/v1/matchmaking/tickets/{ticketId})
-
-docker stop mm
+# Los diez tickets quedan MATCHED con el mismo partidaId
+# Consulta: GET /api/v1/matchmaking/tickets/{ticketId}
 ```
-
-> El perfil `demo` no necesita infraestructura externa. Para el perfil `compose` (Redis + RabbitMQ
-> reales) usa las variables de [`.env.example`](.env.example) y el bloque del compose de `Platform`.
 
 ## Documentación adicional
 
 - `docs/CAMBIOS_AL_CONTRATO.md`: divergencias entre el código y el **contrato común** (API, eventos, topología, datos, empaquetado); entrada para el PR en `Contracts` (hito B9).
-- `.env/CAMBIOS_AL_DISENO.md`: divergencias entre el código y los diagramas/nombres del glosario (CONTEXTO §5/§5.1), para actualizar el informe.
+- Documentación privada del equipo (carpeta `.env/`, ignorada por git): `.env/CAMBIOS_AL_DISENO.md`, `.env/P03-matchmaking.md` y `.env/01-CONTRATOS-COMUNES.md`.
 - `postman/`: colección y entorno de Postman (rutas actuales del contrato; el ciclo interno requiere `X-Internal-Token`).
-- Plan y contratos (modo privado del equipo): `.env/P03-matchmaking.md` y `.env/01-CONTRATOS-COMUNES.md`.
+- `env.properties.example`: plantilla de configuración; cópiala como `env.properties` (ignorada por git) para ejecutar con Docker Compose.
+- `docker-compose.yml`: stack completo (matchmaking + Redis + RabbitMQ); modo build local o imagen ghcr.io según `USE_PUBLISHED_IMAGE`.
+- `docker-entrypoint.sh`: entrypoint del contenedor; valida `INTERNAL_TOKEN` y arranca la aplicación.
 
 ## Contribuidores
 

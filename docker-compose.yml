@@ -1,0 +1,125 @@
+# =============================================================================
+# DOCKER COMPOSE — SERVICIO MATCHMAKING
+# =============================================================================
+# Levanta el stack completo (matchmaking + Redis + RabbitMQ) con un solo comando:
+#
+#   docker compose up -d
+#
+# Perfil demo:
+#   docker compose --profile demo up -d
+# =============================================================================
+
+name: matchmaking
+
+x-common-env: &common-env
+  env_file:
+    - path: env.properties
+      required: true
+
+services:
+  # ---------------------------------------------------------------------------
+  # SERVICIO MATCHMAKING
+  # ---------------------------------------------------------------------------
+  matchmaking:
+    <<: *common-env
+    image: ${USE_PUBLISHED_IMAGE:+${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-latest}}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: matchmaking-service
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8082}:${PORT:-8082}"
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-compose}
+      PORT: ${PORT:-8082}
+    networks:
+      - matchmaking-network
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${PORT:-8082}/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    profiles:
+      - compose
+
+  redis:
+    image: redis:7-alpine
+    container_name: matchmaking-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - matchmaking-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    command: redis-server --appendonly yes
+    profiles:
+      - compose
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: matchmaking-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-35672}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - matchmaking-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    profiles:
+      - compose
+
+  matchmaking-demo:
+    <<: *common-env
+    image: ${USE_PUBLISHED_IMAGE:+${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-latest}}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: matchmaking-demo
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8082}:${PORT:-8082}"
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      PORT: ${PORT:-8082}
+    networks:
+      - matchmaking-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${PORT:-8082}/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    profiles:
+      - demo
+
+networks:
+  matchmaking-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+  rabbitmq-data:

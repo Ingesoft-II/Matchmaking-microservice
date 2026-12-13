@@ -10,10 +10,8 @@ pom.xml.versionsBackup
 release.properties
 
 # ---------- Entorno ----------
-.env
+env.properties
 .env/
-.env/*
-!.env.example
 
 # ---------- IDE: VS Code ----------
 .vscode/*
