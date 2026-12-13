@@ -1,8 +1,11 @@
 package com.killerprotocol.matchmaking.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -41,6 +44,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -107,6 +111,72 @@ class MatchmakingControllerWebTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://killerprotocol.dev/problems/identidad-requerida"))
                 .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(findMatch);
+    }
+
+    @Test
+    void getTicketSinIdentidadDevuelve401ProblemJson() throws Exception {
+        http.perform(get(BASE + "/tickets/t-1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(getTicket);
+    }
+
+    @Test
+    void deleteTicketSinIdentidadDevuelve401ProblemJson() throws Exception {
+        http.perform(delete(BASE + "/tickets/t-1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(cancel);
+    }
+
+    @Test
+    void activeMatchSinIdentidadDevuelve401ProblemJson() throws Exception {
+        http.perform(get(BASE + "/players/me/active-match"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(reconnect);
+    }
+
+    @Test
+    void postTicketsConSolicitanteFueraDeMiembrosDevuelve403ProblemJson() throws Exception {
+        http.perform(post(BASE + "/tickets")
+                        .header(PLAYER_HEADER, "p-intruso")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1","p-2"],"mode":"RANKED","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://killerprotocol.dev/problems/acceso-denegado"))
+                .andExpect(jsonPath("$.status").value(403));
+        verifyNoInteractions(findMatch);
+    }
+
+    @Test
+    void postTicketsNoAceptaIdentidadDelCuerpoYUsaSoloElHeader() throws Exception {
+        when(findMatch.findMatch(any(PlayerId.class), any(Party.class), eq(GameMode.RANKED), eq("sa-east"), eq(38)))
+                .thenReturn(ticketWaiting);
+
+        http.perform(post(BASE + "/tickets")
+                        .header(PLAYER_HEADER, PLAYER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1","p-suplantado"],"playerId":"p-suplantado","mode":"RANKED","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isAccepted());
+
+        ArgumentCaptor<PlayerId> solicitante = ArgumentCaptor.forClass(PlayerId.class);
+        ArgumentCaptor<Party> party = ArgumentCaptor.forClass(Party.class);
+        verify(findMatch).findMatch(solicitante.capture(), party.capture(), eq(GameMode.RANKED),
+                eq("sa-east"), eq(38));
+
+        assertThat(solicitante.getValue()).isEqualTo(new PlayerId(PLAYER_ID));
+        assertThat(party.getValue().members())
+                .containsExactly(new PlayerId("p-1"), new PlayerId("p-suplantado"));
     }
 
     @Test

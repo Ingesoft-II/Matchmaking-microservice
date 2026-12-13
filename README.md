@@ -51,7 +51,7 @@ Prefijo `/api/v1/matchmaking`. Identidad por cabecera `X-Player-Id`; sin ella �
 | `DELETE` | `/tickets/{ticketId}` | `CancelUseCase` — cancela un ticket que sigue en `WAITING` | 204 |
 | `GET` | `/players/me/active-match` | `ReconnectUseCase` — partida activa del solicitante (RF_10) | 200 + `PartidaResponse` (404 si no existe) |
 
-`POST /tickets` acepta (requiere `Content-Type: application/json`; `members` debe incluir al jugador de `X-Player-Id`):
+`POST /tickets` acepta (requiere `Content-Type: application/json`; `members` **debe incluir** al jugador de `X-Player-Id`; cualquier otro campo de identidad del cuerpo, p. ej. `playerId`, se ignora — RNF_02):
 
 ```json
 {
@@ -62,7 +62,7 @@ Prefijo `/api/v1/matchmaking`. Identidad por cabecera `X-Player-Id`; sin ella �
 }
 ```
 
-Errores (`ApiExceptionHandler`, RFC 7807 `application/problem+json` con `type/title/status/detail/instance/traceId` y `errors[]` solo en 400): validación → 400 · sin identidad → 401 · ticket ajeno → 403 · ticket o partida inexistente → 404 · transición inválida, jugador ocupado o conflicto de versión → 409.
+Errores (`ApiExceptionHandler`, RFC 7807 `application/problem+json` con `type/title/status/detail/instance/traceId` y `errors[]` solo en 400): validación → 400 · sin identidad → 401 · ticket ajeno o solicitante fuera de `members` → 403 · ticket o partida inexistente → 404 · transición inválida, jugador ocupado o conflicto de versión → 409.
 
 ### Probar el flujo completo manualmente
 

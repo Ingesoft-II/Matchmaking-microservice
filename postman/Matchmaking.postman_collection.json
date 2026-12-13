@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "72db7b14-cab2-4ced-a9c4-a5d920970001",
     "name": "Killer Protocol Matchmaking API",
-    "description": "Pruebas de API en orden contra las rutas actuales del contrato (01 §5.2): salud, identidad 401, encolado 202/400/409, lectura 200/403/404, cancelación 204/409, ciclo interno con X-Internal-Token y reconexión. Configura baseUrl en el environment y internalToken (X-Internal-Token) en las variables de la colección.",
+    "description": "Pruebas de API en orden contra las rutas actuales del contrato (01 §5.2): salud, identidad 401 (solo X-Player-Id), encolado 202/400/403/409, lectura 200/403/404, cancelación 204/409, ciclo interno con X-Internal-Token y reconexión. Configura baseUrl en el environment y internalToken (X-Internal-Token) en las variables de la colección.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -143,7 +143,34 @@
       ]
     },
     {
-      "name": "06 - Solicitante ajeno (403)",
+      "name": "06 - Solicitante fuera de members (403)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Player-Id", "value": "intruso-{{runId}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"members\": [\"{{player}}\"],\n  \"mode\": \"ARCADE\",\n  \"region\": \"sa-east\",\n  \"latencyMs\": 30\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/matchmaking/tickets"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('solicitante fuera de members: 403', () => pm.response.to.have.status(403));",
+              "pm.test('problem+json', () => { const b = pm.response.json(); pm.expect(b.type).to.eql('https://killerprotocol.dev/problems/acceso-denegado'); pm.expect(b.status).to.eql(403); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Solicitante ajeno al ticket (403)",
       "request": {
         "method": "GET",
         "header": [{ "key": "X-Player-Id", "value": "otro-jugador-ajeno" }],
@@ -163,7 +190,7 @@
       ]
     },
     {
-      "name": "07 - Ticket inexistente (404)",
+      "name": "08 - Ticket inexistente (404)",
       "request": {
         "method": "GET",
         "header": [{ "key": "X-Player-Id", "value": "{{player}}" }],
@@ -183,7 +210,7 @@
       ]
     },
     {
-      "name": "08 - Ciclo interno (200)",
+      "name": "09 - Ciclo interno (200)",
       "request": {
         "method": "POST",
         "header": [{ "key": "X-Internal-Token", "value": "{{internalToken}}" }],
@@ -203,7 +230,7 @@
       ]
     },
     {
-      "name": "09 - Cancelar ticket (204)",
+      "name": "10 - Cancelar ticket (204)",
       "request": {
         "method": "DELETE",
         "header": [{ "key": "X-Player-Id", "value": "{{player}}" }],
@@ -222,7 +249,7 @@
       ]
     },
     {
-      "name": "10 - Cancelar de nuevo (409)",
+      "name": "11 - Cancelar de nuevo (409)",
       "request": {
         "method": "DELETE",
         "header": [{ "key": "X-Player-Id", "value": "{{player}}" }],
@@ -242,7 +269,7 @@
       ]
     },
     {
-      "name": "11 - Sin partida activa (404)",
+      "name": "12 - Sin partida activa (404)",
       "request": {
         "method": "GET",
         "header": [{ "key": "X-Player-Id", "value": "jugador-sin-partida-{{runId}}" }],

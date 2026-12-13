@@ -26,7 +26,12 @@ paths:
     post:
       tags: [Matchmaking]
       summary: Encolar un grupo de jugadores
-      description: Crea un ticket para un grupo de uno a cinco jugadores. Responde 202 con el ticket en estado WAITING.
+      description: |
+        Crea un ticket para un grupo de uno a cinco jugadores. Responde 202 con el ticket en estado WAITING.
+
+        La identidad del solicitante se toma **solo** de la cabecera `X-Player-Id` (la inyecta el API
+        Gateway tras validar el JWT); el campo `playerId` del cuerpo se ignora (RNF_02). El solicitante
+        debe figurar en `members`; si no, la solicitud se rechaza con 403 (P03 B6 / §C.7).
       operationId: createTicket
       requestBody:
         required: true
@@ -58,6 +63,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
   /api/v1/matchmaking/tickets/{ticketId}:
@@ -419,7 +426,7 @@ components:
             instance: /api/v1/matchmaking/tickets
             traceId: req-123
     Forbidden:
-      description: El solicitante no tiene permiso sobre el recurso (propiedad del ticket)
+      description: El solicitante no tiene permiso sobre el recurso (no es propietario del ticket o no pertenece a `members`)
       content:
         application/problem+json:
           schema:

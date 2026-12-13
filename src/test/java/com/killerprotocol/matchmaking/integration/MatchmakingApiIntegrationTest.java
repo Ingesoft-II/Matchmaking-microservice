@@ -50,6 +50,33 @@ class MatchmakingApiIntegrationTest {
     }
 
     @Test
+    void postTicketsConSolicitanteFueraDeMembersDevuelve403ProblemJson() throws Exception {
+        http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", "p-ajeno")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["p-1","p-2"],"mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://killerprotocol.dev/problems/acceso-denegado"))
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void postTicketsIgnoraElPlayerIdDelCuerpoYUsaElHeader() throws Exception {
+        String jugador = "p-body-" + JUGADOR.incrementAndGet();
+        http.perform(post(BASE + "/tickets")
+                        .header("X-Player-Id", jugador)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"members":["%s","p-otro"],"playerId":"p-suplantado","mode":"ARCADE","region":"sa-east","latencyMs":38}
+                                """.formatted(jugador)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.state").value("WAITING"));
+    }
+
+    @Test
     void postTicketsConRegionInvalidaDevuelve400ProblemJson() throws Exception {
         http.perform(post(BASE + "/tickets")
                         .header("X-Player-Id", PLAYER)

@@ -7,6 +7,7 @@ import com.killerprotocol.matchmaking.application.port.in.CancelUseCase;
 import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
+import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
 import com.killerprotocol.matchmaking.domain.exception.PartidaNoActivaException;
 import com.killerprotocol.matchmaking.domain.model.Party;
 import com.killerprotocol.matchmaking.domain.model.PartyId;
@@ -47,8 +48,8 @@ public class MatchmakingController {
     @PostMapping("/tickets")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public TicketResponse enqueue(@Valid @RequestBody CreateTicketRequest request, Authentication authentication) {
-        PlayerId solicitante = new PlayerId(authentication.getName());
         List<PlayerId> miembros = request.members().stream().map(PlayerId::new).toList();
+        PlayerId solicitante = requireMiembro(miembros, authentication);
         Party party = new Party(new PartyId("party-" + UUID.randomUUID()), miembros);
         Ticket ticket = findMatch.findMatch(solicitante, party, request.mode(), request.region(),
                 request.latencyMs());
@@ -74,5 +75,14 @@ public class MatchmakingController {
         return reconnect.reconnect(solicitante)
                 .map(PartidaResponse::from)
                 .orElseThrow(() -> new PartidaNoActivaException(solicitante.value()));
+    }
+
+    private PlayerId requireMiembro(List<PlayerId> miembros, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        if (!miembros.contains(solicitante)) {
+            throw new AccesoDenegadoException(
+                    "El jugador " + solicitante.value() + " debe ser miembro de la lista 'members' del ticket.");
+        }
+        return solicitante;
     }
 }
