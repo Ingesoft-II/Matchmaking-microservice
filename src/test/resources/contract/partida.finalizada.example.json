@@ -1,0 +1,19 @@
+{
+  "eventId": "e-3",
+  "occurredAt": "2026-11-25T19:57:02Z",
+  "version": 1,
+  "partidaId": "m-77",
+  "mode": "RANKED",
+  "map": "Bunker",
+  "region": "sa-east",
+  "startedAt": "2026-11-25T19:12:10Z",
+  "endedAt": "2026-11-25T19:57:00Z",
+  "durationSec": 2690,
+  "winner": "A",
+  "teamA": [
+    { "playerId": "p-1", "kills": 21, "deaths": 14, "assists": 6, "score": 2310 }
+  ],
+  "teamB": [
+    { "playerId": "p-6", "kills": 17, "deaths": 19, "assists": 4, "score": 1760 }
+  ]
+}

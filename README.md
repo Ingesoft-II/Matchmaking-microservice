@@ -1,108 +1,93 @@
 # Matchmaking-microservice
 
-Microservicio de emparejamiento de **Killer Protocol** (shooter competitivo 5 vs 5). Recibe grupos de hasta cinco jugadores, los encola como tickets y forma partidas de diez jugadores en dos equipos de cinco cada dos segundos. Ranked usa una política de rating (margen que crece con la espera); Arcade aplica un límite de latencia.
+Microservicio de emparejamiento de **Killer Protocol**: recibe grupos de hasta cinco
+jugadores, forma partidas de diez en dos equipos de cinco y ejecuta un ciclo de
+emparejamiento cada dos segundos.
 
-Java 21 · Spring Boot 3.5 · Sub-arquitectura **hexagonal** (puertos y adaptadores). No hay base de datos real ni infraestructura externa: todos los servicios (almacenamiento, orquestador, broker, rating) se resuelven con **adaptadores en memoria**.
+**Java 21 · Spring Boot 3.5 · Sub-arquitectura hexagonal** (puertos y adaptadores).
 
-## Ejecutar
+## Requisitos previos
+
+- **Java 21** (JDK 21; el proyecto compila con `--release 21`).
+- **Maven** envuelto por [`mvnw`](mvnw) / [`mvnw.cmd`](mvnw.cmd) (no requiere instalación).
+- **Docker** (solo para [`docker-compose.yml`](docker-compose.yml) y las pruebas de
+  integración `-Pintegration`).
+
+## Arranque rápido
+
+### a) Memoria (sin infraestructura)
 
 ```bash
-./mvnw verify          # compila y ejecuta todas las pruebas (JUnit 5 + ArchUnit)
-./mvnw spring-boot:run # arranca el servicio
+mvnw.cmd spring-boot:run        # Windows
+./mvnw spring-boot:run          # Linux/macOS
 ```
 
-En Windows usa `mvnw.cmd` en lugar de `./mvnw`.
+### b) Demo (stub de Progreso y Orquestador)
 
-- Servicio: `http://localhost:8082`
-- API interactiva (Springdoc): `http://localhost:8082/swagger-ui.html`
-- Salud: `/actuator/health` · Métricas Prometheus: `/actuator/prometheus`
-
-## API mínima
-
-Prefijo `/api/matchmaking`.
-
-| Método | Ruta | Caso de uso | Respuesta |
-|---|---|---|---|
-| `POST` | `/tickets` | `FindMatchUseCase` — encola un grupo de 1 a 5 jugadores | 201 + `TicketView` |
-| `GET` | `/tickets/{id}` | `GetTicketUseCase` — consulta el estado del ticket | 200 + `TicketView` |
-| `DELETE` | `/tickets/{id}` | `CancelUseCase` — cancela un ticket que sigue esperando | 200 + `TicketView` |
-| `GET` | `/reconnect/{playerId}` | `ReconnectUseCase` — partida activa del jugador | 200 + `Partida` (404 si no existe) |
-| `POST` | `/cycle` | `RunCycleUseCase` — ejecuta un ciclo manual de emparejamiento | 200 + `List<Partida>` |
-
-`POST /tickets` acepta (requiere el encabezado `Content-Type: application/json`; sin él el endpoint responde 415):
-
-```json
-{
-  "playerIds": ["player-1", "player-2"],
-  "mode": "RANKED",
-  "region": "sa-east",
-  "latencyMs": 38
-}
+```bash
+mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-Errores (ver `ApiExceptionHandler`): validación → 400 · ticket o partida inexistente → 404 · transición de estado inválida (p. ej. cancelar un ticket ya emparejado) → 409.
+### c) Docker con imagen versionada (GHCR)
 
-Además del endpoint manual, el scheduler (`CycleScheduler`) ejecuta un ciclo cada 2 segundos. Para probar el emparejamiento, encola tickets cuyos grupos sumen **exactamente diez jugadores** y compartan modo y región; la respuesta del ciclo incluye las partidas creadas, con dos equipos de cinco y una dirección de servidor simulada (`memory://…`). Los partidos Ranked reciben el rating que entrega el adaptador de ratings en memoria (1000 por jugador, configurable en `application.yml`).
-
-## Estructura
-
-La dependencia sigue `adapter → application → domain`, y se verifica automáticamente con ArchUnit (`HexagonalArchitectureTest`).
-
-```text
-src/main/java/com/killerprotocol/matchmaking/
-├── domain/                  # Núcleo de negocio, sin Spring
-│   ├── model/               # Ticket, Party, Partida, Team, GameMode, IDs (records)
-│   ├── state/               # State: TicketState + Waiting, Matched, Cancelled, Expired
-│   ├── policy/              # Strategy: RatingPolicy + Ranked/ArcadePolicy; factories
-│   ├── builder/             # Builder: PartidaBuilder + Ranked/ArcadePartidaBuilder; PartidaBuilderFactory
-│   └── exception/           # TransicionInvalidaException
-├── application/
-│   ├── port/in/             # Puertos de entrada: FindMatch, GetTicket, Cancel, Reconnect, RunCycle UseCase
-│   ├── port/out/            # Puertos de salida: MatchmakingStore, ServerAllocator, EventPublisher, RatingProvider
-│   └── service/             # Servicios de aplicación + MatchBuilder (búsqueda con backtracking 5 vs 5)
-├── adapter/
-│   ├── in/web/              # MatchmakingController + ApiExceptionHandler
-│   ├── in/scheduler/        # CycleScheduler (@Scheduled cada 2 s)
-│   ├── out/memory/          # Adapter: InMemoryMatchmakingStore, InMemoryServerAllocator, InMemoryEventPublisher
-│   └── out/progress/        # Adapter: InMemoryRatingProvider + Decorator CachedRatingProvider (caché con TTL)
-└── config/                  # MatchmakingConfig: raíz de composición (beans del núcleo)
+```bash
+cp env.properties.example env.properties    # edita INTERNAL_TOKEN
+docker compose pull && docker compose up -d
 ```
 
-## Patrones de diseño
+> [`docker-compose.yml`](docker-compose.yml) activa cada servicio mediante perfiles de
+> Compose; el stack completo se levanta con `--profile compose` y el modo demo con
+> `--profile demo` (ver [`docs/despliegue.md`](docs/despliegue.md)).
 
-Ruta base de los archivos: `src/main/java/com/killerprotocol/matchmaking/`.
+## Puertos y credenciales de desarrollo
 
-| Patrón | Archivo y clase (rol) |
+| Servicio | Puerto | Notas |
+|---|---|---|
+| Matchmaking | 8082 | `PORT` configurable |
+| Redis | 6379 | solo compose |
+| RabbitMQ AMQP / gestión | 5672 / 35672 | `guest`/`guest` en desarrollo |
+| Stubs demo (Progreso/Orquestador) | 9091 / 9092 | perfil demo |
+
+> **`INTERNAL_TOKEN` es obligatoria** para las rutas `/internal/**` (cabecera
+> `X-Internal-Token`). Usa un valor de desarrollo; nunca un token de producción.
+
+## Documentación
+
+| Documento | Descripción |
 |---|---|
-| Strategy | `domain/policy/RatingPolicy.java` (estrategia), `RankedPolicy.java` y `ArcadePolicy.java` (implementaciones); contexto: `application/service/MatchBuilder.java`, que invoca `canMatch` al armar el grupo (llamado por `RunCycleService`) |
-| State | `domain/model/Ticket.java` (contexto), `domain/state/TicketState.java` (estado abstracto), `Waiting.java`, `Matched.java`, `Cancelled.java` y `Expired.java` (estados concretos) |
-| Factory Method | `domain/policy/RatingPolicyCreator.java` + `ConfiguredRatingPolicyFactory.java` (crean `RatingPolicy`); `domain/builder/PartidaBuilderFactory.java` + `DefaultPartidaBuilderFactory.java` (crean `PartidaBuilder` por modo) |
-| Builder | `domain/builder/PartidaBuilder.java` (interfaz), `RankedPartidaBuilder.java` y `ArcadePartidaBuilder.java` (builders por etapas); director: `application/service/RunCycleService.java` |
-| Adapter | Puerto `application/port/out/MatchmakingStore.java` → adaptador `adapter/out/memory/InMemoryMatchmakingStore.java`; igual para `ServerAllocator` → `InMemoryServerAllocator` y `EventPublisher` → `InMemoryEventPublisher` |
-| Decorator | Componente `application/port/out/RatingProvider.java`; `adapter/out/progress/CachedRatingProvider.java` (caché con TTL y último valor conocido si el proveedor falla) decorando `InMemoryRatingProvider.java` |
+| [`docs/arquitectura.md`](docs/arquitectura.md) | Vistas C4, reglas hexagonales y patrones de diseño |
+| [`docs/api.md`](docs/api.md) | Referencia completa de endpoints, esquemas y errores |
+| [`docs/flujos.md`](docs/flujos.md) | Ciclo de emparejamiento, eventos y escenarios de aceptación |
+| [`docs/configuracion.md`](docs/configuracion.md) | Claves, perfiles, secretos y `env.properties` |
+| [`docs/despliegue.md`](docs/despliegue.md) | Docker Compose, perfiles, imagen GHCR y operación |
+| [`docs/ci-cd.md`](docs/ci-cd.md) | Workflows de GitHub Actions y publicación de la imagen |
+| [`docs/contribucion.md`](docs/contribucion.md) | Flujo de contribución y documentación como código |
 
-## Configuración
+> Los documentos `docs/pruebas.md`, `docs/observabilidad.md`, `docs/adr/` y
+> `docs/CHANGELOG.md` están planificados para este repositorio (prompts 08–09 del plan de
+> documentación); se enlazarán aquí en cuanto se generen.
 
-Todo lo relevante vive en `src/main/resources/application.yml` (cambia sin recompilar):
+## API
 
-| Clave | Efecto |
-|---|---|
-| `matchmaking.cycle-delay-ms` | Frecuencia del ciclo automático (por defecto 2000 ms) |
-| `matchmaking.maps.ranked` / `matchmaking.maps.arcade` | Mapas elegidos por round-robin según el modo |
-| `matchmaking.rating.default` | Rating que entrega `InMemoryRatingProvider` (por defecto 1000) |
-| `matchmaking.rating.cache-ttl-sec` | TTL de la caché de `CachedRatingProvider` (por defecto 60 s) |
-| `matchmaking.policy.ranked.base-gap` / `growth-per-sec` | Margen de rating: `|Δrating| ≤ baseGap + growth·espera` |
-| `matchmaking.policy.arcade.max-latency-ms` | Latencia máxima para la compatibilidad arcade |
+Prefijo público `/api/v1/matchmaking`; el detalle (esquemas, ejemplos y errores) está en
+[`docs/api.md`](docs/api.md).
 
-## Pruebas
+| Método | Ruta | Auth |
+|---|---|---|
+| `POST` | `/api/v1/matchmaking/tickets` | `X-Player-Id` |
+| `GET` | `/api/v1/matchmaking/tickets/{ticketId}` | `X-Player-Id` |
+| `DELETE` | `/api/v1/matchmaking/tickets/{ticketId}` | `X-Player-Id` |
+| `GET` | `/api/v1/matchmaking/players/me/active-match` | `X-Player-Id` |
+| `GET` | `/api/v1/salud` | pública |
+| `POST` | `/internal/v1/matchmaking/cycle` | `X-Internal-Token` |
 
-`./mvnw verify` ejecuta más de 60 pruebas (JUnit 5, AssertJ y ArchUnit):
+## Estado del proyecto
 
-- **Dominio**: `TicketTest`, `PartyTest`, `TicketStateTransitionsTest` (tabla completa de estados y transiciones inválidas), `RankedPolicyTest`, `ArcadePolicyTest`, `RatingPolicyFactoryTest`.
-- **Ciclo de emparejamiento**: `RunCycleServiceTest` — arma 5 vs 5 con diez jugadores, no crea partida con menos de diez, y demuestra el **principio Abierto/Cerrado**: registra una estrategia nueva (`seasonalPolicy`) sin modificar `RunCycleService`.
-- **Servicios**: `MatchBuilderTest` (reparto 5 vs 5) y `ReconnectServiceTest` (partida activa por jugador).
-- **Adaptadores**: `CachedRatingProviderTest` (caché, expiración y tolerancia a fallo) e `InMemoryRatingProviderTest`.
-- **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit) garantiza que `domain` y `application` no dependen de `adapter` ni de Spring, que `adapter/in` no depende de `adapter/out` y que los servicios del núcleo no llevan anotaciones de Spring.
+- **Rama de trabajo:** `refactor`.
+- **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — compilación, pruebas
+  unitarias y reglas de arquitectura en cada push.
+- **Imagen:** [`ghcr.io/ingesoft-ii/matchmaking-microservice`](https://ghcr.io/ingesoft-ii/matchmaking-microservice),
+  publicada por [`.github/workflows/docker.yml`](.github/workflows/docker.yml).
 
 ## Contribuidores
 

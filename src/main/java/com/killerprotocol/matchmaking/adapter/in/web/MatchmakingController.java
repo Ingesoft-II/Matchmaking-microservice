@@ -1,79 +1,88 @@
 package com.killerprotocol.matchmaking.adapter.in.web;
 
+import com.killerprotocol.matchmaking.adapter.in.web.dto.CreateTicketRequest;
+import com.killerprotocol.matchmaking.adapter.in.web.dto.PartidaResponse;
+import com.killerprotocol.matchmaking.adapter.in.web.dto.TicketResponse;
 import com.killerprotocol.matchmaking.application.port.in.CancelUseCase;
 import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
-import com.killerprotocol.matchmaking.application.port.in.RunCycleUseCase;
-import com.killerprotocol.matchmaking.domain.model.*;
+import com.killerprotocol.matchmaking.domain.exception.AccesoDenegadoException;
+import com.killerprotocol.matchmaking.domain.exception.PartidaNoActivaException;
+import com.killerprotocol.matchmaking.domain.model.Party;
+import com.killerprotocol.matchmaking.domain.model.PartyId;
+import com.killerprotocol.matchmaking.domain.model.PlayerId;
+import com.killerprotocol.matchmaking.domain.model.Ticket;
+import com.killerprotocol.matchmaking.domain.model.TicketId;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/matchmaking")
+@RequestMapping("/api/v1/matchmaking")
 public class MatchmakingController {
+
     private final FindMatchUseCase findMatch;
-    private final RunCycleUseCase runCycle;
     private final GetTicketUseCase getTicket;
     private final CancelUseCase cancel;
     private final ReconnectUseCase reconnect;
 
-    public MatchmakingController(FindMatchUseCase findMatch, RunCycleUseCase runCycle,
-                                 GetTicketUseCase getTicket, CancelUseCase cancel,
-                                 ReconnectUseCase reconnect) {
+    public MatchmakingController(FindMatchUseCase findMatch, GetTicketUseCase getTicket,
+                                 CancelUseCase cancel, ReconnectUseCase reconnect) {
         this.findMatch = findMatch;
-        this.runCycle = runCycle;
         this.getTicket = getTicket;
         this.cancel = cancel;
         this.reconnect = reconnect;
     }
 
     @PostMapping("/tickets")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TicketView enqueue(@Valid @RequestBody FindMatchRequest request) {
-        Party party = new Party(new PartyId("party-" + UUID.randomUUID()),
-                request.playerIds().stream().map(PlayerId::new).toList());
-        return TicketView.from(findMatch.findMatch(party, request.mode(), request.region(), request.latencyMs()));
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public TicketResponse enqueue(@Valid @RequestBody CreateTicketRequest request, Authentication authentication) {
+        List<PlayerId> miembros = request.members().stream().map(PlayerId::new).toList();
+        PlayerId solicitante = requireMiembro(miembros, authentication);
+        Party party = new Party(new PartyId("party-" + UUID.randomUUID()), miembros);
+        Ticket ticket = findMatch.findMatch(solicitante, party, request.mode(), request.region(),
+                request.latencyMs());
+        return TicketResponse.from(ticket);
     }
 
-    @GetMapping("/tickets/{id}")
-    public TicketView get(@PathVariable String id) {
-        return TicketView.from(getTicket.get(new TicketId(id)));
+    @GetMapping("/tickets/{ticketId}")
+    public TicketResponse get(@PathVariable String ticketId, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        return TicketResponse.from(getTicket.get(new TicketId(ticketId), solicitante));
     }
 
-    @DeleteMapping("/tickets/{id}")
-    public TicketView cancel(@PathVariable String id) {
-        return TicketView.from(cancel.cancel(new TicketId(id)));
+    @DeleteMapping("/tickets/{ticketId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@PathVariable String ticketId, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        cancel.cancel(new TicketId(ticketId), solicitante);
     }
 
-    @GetMapping("/reconnect/{playerId}")
-    public Partida reconnect(@PathVariable String playerId) {
-        return reconnect.reconnect(new PlayerId(playerId))
-                .orElseThrow(() -> new NoSuchElementException("No hay partida activa para el jugador: " + playerId));
+    @GetMapping("/players/me/active-match")
+    public PartidaResponse activeMatch(Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        return reconnect.reconnect(solicitante)
+                .map(PartidaResponse::from)
+                .orElseThrow(() -> new PartidaNoActivaException(solicitante.value()));
     }
 
-    @PostMapping("/cycle")
-    public List<Partida> cycle() {
-        return runCycle.runCycle();
-    }
-
-    public record FindMatchRequest(@NotEmpty @Size(max = 5) List<@NotBlank String> playerIds,
-                                   @NotNull GameMode mode, @NotBlank String region,
-                                   @Min(0) int latencyMs) { }
-
-    public record TicketView(String id, String status, Integer rating, String partidaId) {
-        static TicketView from(Ticket ticket) {
-            return new TicketView(ticket.id().value(), ticket.estado().name(), ticket.rating(),
-                    ticket.partidaId() == null ? null : ticket.partidaId().value());
+    private PlayerId requireMiembro(List<PlayerId> miembros, Authentication authentication) {
+        PlayerId solicitante = new PlayerId(authentication.getName());
+        if (!miembros.contains(solicitante)) {
+            throw new AccesoDenegadoException(
+                    "El jugador " + solicitante.value() + " debe ser miembro de la lista 'members' del ticket.");
         }
+        return solicitante;
     }
 }

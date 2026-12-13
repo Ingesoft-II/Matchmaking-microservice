@@ -1,0 +1,32 @@
+# ---------- Build ----------
+target/
+build/
+.gradle/
+
+# ---------- Control de versiones ----------
+.git/
+.gitignore
+.gitattributes
+
+# ---------- Configuración local / secretos ----------
+env.properties
+.env
+*.p12
+*.jks
+*.keystore
+secrets/
+
+# ---------- Documentación y herramientas ----------
+README.md
+LICENSE
+.postman/
+postman/
+.vscode/
+.idea/
+*.iml
+docker-compose*.yml
+
+# ---------- Sistema operativo ----------
+.DS_Store
+Thumbs.db
+desktop.ini

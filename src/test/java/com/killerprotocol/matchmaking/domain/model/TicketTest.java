@@ -92,4 +92,12 @@ class TicketTest {
         assertThatThrownBy(() -> t.emparejar(null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("La región se normaliza eliminando espacios y convirtiendo a minúsculas")
+    void normalizaRegionEliminandoEspaciosYMayusculas() {
+        Party party = new Party(new PartyId("pa-1"), List.of(new PlayerId("p-1")));
+        Ticket t = new Ticket(new TicketId("t-norm"), party, GameMode.ARCADE, " SA-East ", 38, CREACION);
+        assertThat(t.region()).isEqualTo("sa-east");
+    }
 }

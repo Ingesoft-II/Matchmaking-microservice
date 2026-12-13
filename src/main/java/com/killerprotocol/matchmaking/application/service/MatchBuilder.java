@@ -5,7 +5,12 @@ import com.killerprotocol.matchmaking.domain.model.Team;
 import com.killerprotocol.matchmaking.domain.model.Ticket;
 import com.killerprotocol.matchmaking.domain.policy.RatingPolicy;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 public class MatchBuilder {
 
@@ -15,86 +20,79 @@ public class MatchBuilder {
         if (policy == null) {
             throw new IllegalStateException("No hay una política registrada para el modo solicitado.");
         }
-        List<Ticket> group = search(candidates, policy, now, 0, new ArrayList<>(), 0);
-        if (group == null) {
-            return Optional.empty();
+        List<Ticket> disponibles = new ArrayList<>(candidates);
+        while (!disponibles.isEmpty()) {
+            Ticket ancla = disponibles.get(0);
+            List<Ticket> grupo = new ArrayList<>();
+            grupo.add(ancla);
+            int jugadores = ancla.party().size();
+            for (int i = 1; i < disponibles.size() && jugadores < 10; i++) {
+                Ticket candidato = disponibles.get(i);
+                if (jugadores + candidato.party().size() > 10) {
+                    continue;
+                }
+                if (!compatible(candidato, grupo, policy, now)) {
+                    continue;
+                }
+                grupo.add(candidato);
+                jugadores += candidato.party().size();
+            }
+            if (jugadores == 10) {
+                return repartir(grupo);
+            }
+            disponibles.remove(ancla);
         }
-        List<List<PlayerId>> teams = partition(group);
-        if (teams == null) {
-            return Optional.empty();
-        }
-        return Optional.of(new MatchGroup(group, new Team(teams.get(0)), new Team(teams.get(1))));
+        return Optional.empty();
     }
 
-    private List<Ticket> search(List<Ticket> candidates, RatingPolicy policy, Instant now,
-                                int index, List<Ticket> selected, int players) {
-        if (players == 10) {
-            return partition(selected) == null ? null : List.copyOf(selected);
-        }
-        if (players > 10 || index >= candidates.size()) {
-            return null;
-        }
-        for (int i = index; i < candidates.size(); i++) {
-            Ticket candidate = candidates.get(i);
-            int size = candidate.party().size();
-            if (players + size > 10 || !compatible(candidate, selected, policy, now)) {
-                continue;
-            }
-            selected.add(candidate);
-            List<Ticket> found = search(candidates, policy, now, i + 1, selected, players + size);
-            selected.remove(selected.size() - 1);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    private boolean compatible(Ticket candidate, List<Ticket> selected, RatingPolicy policy, Instant now) {
-        for (Ticket other : selected) {
-            long waited = Math.min(candidate.waitedSec(now), other.waitedSec(now));
-            if (!policy.canMatch(candidate, other, waited)) {
+    private boolean compatible(Ticket candidate, List<Ticket> grupo, RatingPolicy policy, Instant now) {
+        for (Ticket otro : grupo) {
+            long waited = Math.max(candidate.waitedSec(now), otro.waitedSec(now));
+            if (!policy.canMatch(candidate, otro, waited)) {
                 return false;
             }
         }
         return true;
     }
 
-    private List<List<PlayerId>> partition(List<Ticket> tickets) {
-        Set<PlayerId> all = new HashSet<>();
-        for (Ticket ticket : tickets) {
-            for (PlayerId id : ticket.party().members()) {
-                if (!all.add(id)) {
-                    return null;
+    private Optional<MatchGroup> repartir(List<Ticket> grupo) {
+        Set<PlayerId> todos = new HashSet<>();
+        for (Ticket ticket : grupo) {
+            for (PlayerId jugador : ticket.party().members()) {
+                if (!todos.add(jugador)) {
+                    return Optional.empty();
                 }
             }
         }
-        List<Ticket> ordered = tickets.stream()
+        List<Ticket> ordenados = grupo.stream()
                 .sorted(Comparator.comparingInt((Ticket t) -> t.party().size()).reversed())
                 .toList();
-        List<PlayerId> a = new ArrayList<>();
-        List<PlayerId> b = new ArrayList<>();
-        return place(ordered, 0, a, b) ? List.of(List.copyOf(a), List.copyOf(b)) : null;
+        List<PlayerId> equipoA = new ArrayList<>();
+        List<PlayerId> equipoB = new ArrayList<>();
+        if (!repartirParties(ordenados, 0, equipoA, equipoB)) {
+            return Optional.empty();
+        }
+        return Optional.of(new MatchGroup(List.copyOf(grupo), new Team(equipoA), new Team(equipoB)));
     }
 
-    private boolean place(List<Ticket> tickets, int index, List<PlayerId> a, List<PlayerId> b) {
+    private boolean repartirParties(List<Ticket> tickets, int index, List<PlayerId> a, List<PlayerId> b) {
         if (index == tickets.size()) {
             return a.size() == 5 && b.size() == 5;
         }
-        List<PlayerId> members = tickets.get(index).party().members();
-        if (a.size() + members.size() <= 5) {
-            a.addAll(members);
-            if (place(tickets, index + 1, a, b)) {
+        List<PlayerId> miembros = tickets.get(index).party().members();
+        if (a.size() + miembros.size() <= 5) {
+            a.addAll(miembros);
+            if (repartirParties(tickets, index + 1, a, b)) {
                 return true;
             }
-            a.subList(a.size() - members.size(), a.size()).clear();
+            a.subList(a.size() - miembros.size(), a.size()).clear();
         }
-        if (b.size() + members.size() <= 5) {
-            b.addAll(members);
-            if (place(tickets, index + 1, a, b)) {
+        if (b.size() + miembros.size() <= 5) {
+            b.addAll(miembros);
+            if (repartirParties(tickets, index + 1, a, b)) {
                 return true;
             }
-            b.subList(b.size() - members.size(), b.size()).clear();
+            b.subList(b.size() - miembros.size(), b.size()).clear();
         }
         return false;
     }

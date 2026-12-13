@@ -1,0 +1,466 @@
+openapi: 3.0.3
+info:
+  title: Killer Protocol Matchmaking API
+  version: 1.0.0
+  description: |
+    API REST del microservicio Matchmaking de Killer Protocol.
+    Conforme al contrato `01-CONTRATOS-COMUNES.md` §5.2. La identidad del jugador
+    llega por la cabecera `X-Player-Id` (inyectada por el API Gateway); el servicio
+    no autentica por sí mismo.
+servers:
+  - url: /
+    description: Servidor actual
+  - url: http://localhost:8082
+    description: Servicio local
+tags:
+  - name: Matchmaking
+    description: Operaciones de tickets y reconexión
+  - name: Salud
+    description: Verificación de servicio sin autenticación
+  - name: Internal
+    description: Endpoints internos (no enrutados por el Gateway; exigen X-Internal-Token)
+security:
+  - playerIdentity: []
+paths:
+  /api/v1/matchmaking/tickets:
+    post:
+      tags: [Matchmaking]
+      summary: Encolar un grupo de jugadores
+      description: |
+        Crea un ticket para un grupo de uno a cinco jugadores. Responde 202 con el ticket en estado WAITING.
+
+        La identidad del solicitante se toma **solo** de la cabecera `X-Player-Id` (la inyecta el API
+        Gateway tras validar el JWT); el campo `playerId` del cuerpo se ignora (RNF_02). El solicitante
+        debe figurar en `members`; si no, la solicitud se rechaza con 403 (P03 B6 / §C.7).
+      operationId: createTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicketRequest'
+            example:
+              members: [p-1, p-2]
+              mode: RANKED
+              region: sa-east
+              latencyMs: 38
+      responses:
+        '202':
+          description: Ticket aceptado y en cola
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+              example:
+                ticketId: t-9f1
+                state: WAITING
+                mode: RANKED
+                region: sa-east
+                createdAt: '2026-12-11T22:10:00Z'
+                partidaId: null
+                server: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/matchmaking/tickets/{ticketId}:
+    parameters:
+      - name: ticketId
+        in: path
+        required: true
+        description: Identificador del ticket
+        schema:
+          type: string
+        example: t-9f1
+    get:
+      tags: [Matchmaking]
+      summary: Consultar un ticket
+      description: Devuelve el estado actual del ticket. Si está MATCHED incluye partidaId y server.
+      operationId: getTicket
+      responses:
+        '200':
+          description: Estado actual del ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+              example:
+                ticketId: t-9f1
+                state: MATCHED
+                mode: RANKED
+                region: sa-east
+                createdAt: '2026-12-11T22:10:00Z'
+                partidaId: m-77
+                server:
+                  host: 10.0.3.12
+                  port: 27015
+                  token: gs-token
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Matchmaking]
+      summary: Cancelar un ticket
+      description: Solo se puede cancelar un ticket que todavía está en espera (WAITING). Responde 204 sin cuerpo.
+      operationId: cancelTicket
+      responses:
+        '204':
+          description: Ticket cancelado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/matchmaking/players/me/active-match:
+    get:
+      tags: [Matchmaking]
+      summary: Partida activa del solicitante (reconexión, RF_10)
+      description: Devuelve la partida en curso del jugador identificado por X-Player-Id, o 404 si no tiene.
+      operationId: getActiveMatch
+      responses:
+        '200':
+          description: Partida activa encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartidaResponse'
+              example:
+                partidaId: m-77
+                mode: RANKED
+                map: Bunker
+                region: sa-east
+                server:
+                  host: 10.0.3.12
+                  port: 27015
+                  token: gs-token
+                teamA:
+                  - playerId: p-1
+                    rating: 1510
+                  - playerId: p-2
+                    rating: 1498
+                teamB:
+                  - playerId: p-6
+                    rating: 1502
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/salud:
+    get:
+      tags: [Salud]
+      summary: Verificar que el servicio está activo
+      description: Endpoint público de salud; responde 200 sin autenticación.
+      operationId: checkHealth
+      security: []
+      responses:
+        '200':
+          description: Servicio activo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaludView'
+              example:
+                status: UP
+                timestamp: '2026-12-11T22:10:00Z'
+  /internal/v1/matchmaking/cycle:
+    post:
+      tags: [Internal]
+      summary: Ejecutar manualmente un ciclo de emparejamiento
+      description: |
+        Endpoint interno (no enrutado por el Gateway). Exige la cabecera X-Internal-Token.
+        El ciclo también se ejecuta automáticamente cada dos segundos por el scheduler.
+      operationId: runMatchmakingCycle
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: Partidas formadas; la lista puede estar vacía
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PartidaCreadaResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    playerIdentity:
+      type: apiKey
+      in: header
+      name: X-Player-Id
+      description: Identidad del jugador inyectada por el API Gateway tras validar el JWT.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Secreto compartido para llamadas servicio a servicio dentro de la red interna.
+  schemas:
+    GameMode:
+      type: string
+      enum: [RANKED, ARCADE]
+      example: RANKED
+    CreateTicketRequest:
+      type: object
+      required: [members, mode, region, latencyMs]
+      properties:
+        members:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: string
+            minLength: 1
+          example: [p-1, p-2]
+        mode:
+          $ref: '#/components/schemas/GameMode'
+        region:
+          type: string
+          enum: [sa-east, na-east, eu-west]
+          example: sa-east
+        latencyMs:
+          type: integer
+          minimum: 0
+          example: 38
+    ServerResponse:
+      type: object
+      required: [host, port, token]
+      properties:
+        host:
+          type: string
+          example: 10.0.3.12
+        port:
+          type: integer
+          example: 27015
+        token:
+          type: string
+          example: gs-token
+    TicketResponse:
+      type: object
+      required: [ticketId, state, mode, region, createdAt]
+      properties:
+        ticketId:
+          type: string
+          example: t-9f1
+        state:
+          type: string
+          enum: [WAITING, MATCHED, CANCELLED, EXPIRED]
+          example: WAITING
+        mode:
+          $ref: '#/components/schemas/GameMode'
+        region:
+          type: string
+          example: sa-east
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-11T22:10:00Z'
+        partidaId:
+          type: string
+          nullable: true
+          example: m-77
+        server:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ServerResponse'
+    PlayerRatingResponse:
+      type: object
+      required: [playerId]
+      properties:
+        playerId:
+          type: string
+          example: p-1
+        rating:
+          type: integer
+          nullable: true
+          example: 1510
+    PartidaResponse:
+      type: object
+      required: [partidaId, mode, map, region, teamA, teamB]
+      properties:
+        partidaId:
+          type: string
+          example: m-77
+        mode:
+          $ref: '#/components/schemas/GameMode'
+        map:
+          type: string
+          example: Bunker
+        region:
+          type: string
+          example: sa-east
+        server:
+          $ref: '#/components/schemas/ServerResponse'
+        teamA:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/PlayerRatingResponse'
+        teamB:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/PlayerRatingResponse'
+    PartidaCreadaResponse:
+      type: object
+      required: [partidaId, mode, map, region, serverAddress, teamA, teamB, createdAt]
+      properties:
+        partidaId:
+          type: string
+          example: m-77
+        mode:
+          $ref: '#/components/schemas/GameMode'
+        map:
+          type: string
+          example: Bunker
+        region:
+          type: string
+          example: sa-east
+        serverAddress:
+          type: string
+          example: memory://sa-east/ranked/uuid
+        teamA:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            type: string
+        teamB:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-11T22:10:00Z'
+    SaludView:
+      type: object
+      required: [status, timestamp]
+      properties:
+        status:
+          type: string
+          example: UP
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-11T22:10:00Z'
+    ProblemDetail:
+      type: object
+      description: Formato RFC 7807 (application/problem+json) según `01` §3.
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://killerprotocol.dev/problems/ticket-no-encontrado
+        title:
+          type: string
+          example: Ticket no encontrado
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: No existe el ticket t-9f1
+        instance:
+          type: string
+          format: uri
+          example: /api/v1/matchmaking/tickets/t-9f1
+        traceId:
+          type: string
+          example: req-123
+        errors:
+          type: array
+          description: Solo presente en respuestas 400 de validación.
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: region
+              message:
+                type: string
+                example: 'debe ser una de: sa-east, na-east, eu-west'
+  responses:
+    BadRequest:
+      description: Solicitud inválida o datos que no superan la validación
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: https://killerprotocol.dev/problems/validacion
+            title: Datos de entrada inválidos
+            status: 400
+            detail: Uno o más campos no superan la validación.
+            instance: /api/v1/matchmaking/tickets
+            traceId: req-123
+            errors:
+              - field: region
+                message: 'debe ser una de: sa-east, na-east, eu-west'
+    Unauthorized:
+      description: Falta la identidad (X-Player-Id) o el token interno (X-Internal-Token)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: https://killerprotocol.dev/problems/identidad-requerida
+            title: Identidad requerida
+            status: 401
+            detail: La solicitud no incluye la cabecera X-Player-Id; debe ir autenticada a través del API Gateway.
+            instance: /api/v1/matchmaking/tickets
+            traceId: req-123
+    Forbidden:
+      description: El solicitante no tiene permiso sobre el recurso (no es propietario del ticket o no pertenece a `members`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: https://killerprotocol.dev/problems/acceso-denegado
+            title: Acceso denegado
+            status: 403
+            detail: No tienes permisos suficientes para este recurso.
+            instance: /api/v1/matchmaking/tickets/t-9f1
+            traceId: req-123
+    NotFound:
+      description: No se encontró el ticket o no hay partida activa para el jugador
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: https://killerprotocol.dev/problems/ticket-no-encontrado
+            title: Ticket no encontrado
+            status: 404
+            detail: No existe el ticket t-9f1
+            instance: /api/v1/matchmaking/tickets/t-9f1
+            traceId: req-123
+    Conflict:
+      description: Conflicto de estado (transición inválida o concurrencia)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: https://killerprotocol.dev/problems/conflicto-de-estado
+            title: Conflicto de estado
+            status: 409
+            detail: Transición inválida: no se puede aplicar 'cancelar' en estado 'MATCHED'.
+            instance: /api/v1/matchmaking/tickets/t-9f1
+            traceId: req-123

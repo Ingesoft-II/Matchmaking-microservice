@@ -1,0 +1,9 @@
+{
+  "eventId": "e-7",
+  "occurredAt": "2026-11-25T19:20:00Z",
+  "version": 1,
+  "ticketId": "t-9f1",
+  "playerIds": ["p-1"],
+  "mode": "RANKED",
+  "region": "sa-east"
+}

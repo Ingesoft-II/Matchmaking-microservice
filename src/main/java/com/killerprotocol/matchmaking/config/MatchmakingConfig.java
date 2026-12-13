@@ -2,15 +2,19 @@ package com.killerprotocol.matchmaking.config;
 
 import com.killerprotocol.matchmaking.application.port.in.CancelUseCase;
 import com.killerprotocol.matchmaking.application.port.in.FindMatchUseCase;
+import com.killerprotocol.matchmaking.application.port.in.FinishPartidaUseCase;
 import com.killerprotocol.matchmaking.application.port.in.GetTicketUseCase;
 import com.killerprotocol.matchmaking.application.port.in.ReconnectUseCase;
 import com.killerprotocol.matchmaking.application.port.in.RunCycleUseCase;
+import com.killerprotocol.matchmaking.application.port.out.CycleMetricsCollector;
 import com.killerprotocol.matchmaking.application.port.out.EventPublisher;
 import com.killerprotocol.matchmaking.application.port.out.MatchmakingStore;
 import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
 import com.killerprotocol.matchmaking.application.port.out.ServerAllocator;
 import com.killerprotocol.matchmaking.application.service.CancelService;
+import com.killerprotocol.matchmaking.application.service.CycleSettings;
 import com.killerprotocol.matchmaking.application.service.FindMatchService;
+import com.killerprotocol.matchmaking.application.service.FinishPartidaService;
 import com.killerprotocol.matchmaking.application.service.GetTicketService;
 import com.killerprotocol.matchmaking.application.service.MatchBuilder;
 import com.killerprotocol.matchmaking.application.service.ReconnectService;
@@ -18,15 +22,14 @@ import com.killerprotocol.matchmaking.application.service.RunCycleService;
 import com.killerprotocol.matchmaking.domain.builder.DefaultPartidaBuilderFactory;
 import com.killerprotocol.matchmaking.domain.builder.PartidaBuilderFactory;
 import com.killerprotocol.matchmaking.domain.model.GameMode;
-import com.killerprotocol.matchmaking.domain.policy.ConfiguredRatingPolicyFactory;
+import com.killerprotocol.matchmaking.domain.policy.ConfigRatingPolicyFactory;
 import com.killerprotocol.matchmaking.domain.policy.PolicySettings;
 import com.killerprotocol.matchmaking.domain.policy.RatingPolicies;
 import com.killerprotocol.matchmaking.domain.policy.RatingPolicy;
-import com.killerprotocol.matchmaking.domain.policy.RatingPolicyCreator;
+import com.killerprotocol.matchmaking.domain.policy.RatingPolicyFactory;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
+import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -39,8 +42,8 @@ public class MatchmakingConfig {
     }
 
     @Bean
-    CancelUseCase cancelUseCase(MatchmakingStore store) {
-        return new CancelService(store);
+    CancelUseCase cancelUseCase(MatchmakingStore store, EventPublisher events) {
+        return new CancelService(store, events);
     }
 
     @Bean
@@ -54,6 +57,11 @@ public class MatchmakingConfig {
     }
 
     @Bean
+    FinishPartidaUseCase finishPartidaUseCase(MatchmakingStore store) {
+        return new FinishPartidaService(store);
+    }
+
+    @Bean
     MatchBuilder matchBuilder() {
         return new MatchBuilder();
     }
@@ -64,23 +72,45 @@ public class MatchmakingConfig {
     }
 
     @Bean
-    RunCycleUseCase runCycleUseCase(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
-                                    RatingPolicies policies, MatchBuilder matchBuilder,
-                                    PartidaBuilderFactory builderFactory,
-                                    @Value("${matchmaking.maps.ranked:Bunker,Refinery,Terminal}") List<String> rankedMaps,
-                                    @Value("${matchmaking.maps.arcade:Arena,Docks}") List<String> arcadeMaps) {
-        return new RunCycleService(store, servers, events, policies, matchBuilder, builderFactory, rankedMaps, arcadeMaps);
+    CycleSettings cycleSettings(MatchmakingProperties properties) {
+        return properties.cycle().full()
+                ? CycleSettings.full(
+                        properties.maxWaitSec().ranked(),
+                        properties.maxWaitSec().arcade(),
+                        properties.rating().defaultRating())
+                : CycleSettings.disabled();
     }
 
     @Bean
-    RatingPolicies ratingPolicies(
-            @Value("${matchmaking.policy.ranked.base-gap:100}") int baseGap,
-            @Value("${matchmaking.policy.ranked.growth-per-sec:2.0}") double growthPerSec,
-            @Value("${matchmaking.policy.arcade.max-latency-ms:120}") int maxLatencyMs) {
+    java.time.Clock cycleClock() {
+        return java.time.Clock.systemUTC();
+    }
+
+    @Bean
+    RunCycleUseCase runCycleUseCase(MatchmakingStore store, ServerAllocator servers, EventPublisher events,
+                                    RatingProvider ratings, RatingPolicies policies,
+                                    MatchBuilder matchBuilder, PartidaBuilderFactory builderFactory,
+                                    CycleSettings settings, java.time.Clock clock,
+                                    MatchmakingProperties properties,
+                                    CycleMetricsCollector metricas) {
+        Map<GameMode, Supplier<com.killerprotocol.matchmaking.domain.builder.PartidaBuilder>>
+                builders = new EnumMap<>(GameMode.class);
+        for (GameMode mode : GameMode.values()) {
+            builders.put(mode, () -> builderFactory.create(mode));
+        }
+        return new RunCycleService(store, servers, events, ratings, policies, builders, settings, clock,
+                matchBuilder, properties.maps().ranked(), properties.maps().arcade(), metricas);
+    }
+
+    @Bean
+    RatingPolicies ratingPolicies(MatchmakingProperties properties) {
         PolicySettings settings = new PolicySettings(
-                new PolicySettings.RankedSettings(baseGap, growthPerSec),
-                new PolicySettings.ArcadeSettings(maxLatencyMs));
-        RatingPolicyCreator factory = new ConfiguredRatingPolicyFactory(settings);
+                new PolicySettings.RankedSettings(
+                        properties.policy().ranked().baseGap(),
+                        properties.policy().ranked().growthPerSec()),
+                new PolicySettings.ArcadeSettings(
+                        properties.policy().arcade().maxLatencyMs()));
+        RatingPolicyFactory factory = new ConfigRatingPolicyFactory(settings);
         Map<GameMode, RatingPolicy> policies = new EnumMap<>(GameMode.class);
         for (GameMode mode : GameMode.values()) {
             policies.put(mode, factory.create(mode));
