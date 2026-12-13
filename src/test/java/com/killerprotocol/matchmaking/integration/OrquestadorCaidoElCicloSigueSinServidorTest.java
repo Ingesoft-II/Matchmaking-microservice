@@ -29,7 +29,9 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {
         "spring.task.scheduling.enabled=false",
         "matchmaking.lock.enabled=false",
-        "matchmaking.cycle-delay-ms=3600000"
+        "matchmaking.cycle-delay-ms=3600000",
+        "stub.progreso.port=0",
+        "stub.orquestador.port=0"
 })
 class OrquestadorCaidoElCicloSigueSinServidorTest {
 

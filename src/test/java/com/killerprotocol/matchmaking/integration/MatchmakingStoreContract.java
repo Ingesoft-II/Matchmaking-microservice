@@ -230,6 +230,35 @@ abstract class MatchmakingStoreContract {
                 .contains("t-2");
     }
 
+    @Test
+    void releasePartidaEsDobleLlamadaSinEfectoAdicionalEnElAlmacen() {
+        Ticket t1 = ticket("t-1", "p-1");
+        store.save(t1);
+        assertThat(store.commitMatch(partida(), List.of(t1))).isTrue();
+
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+        var trasPrimera = snapshot();
+
+        store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
+        var trasSegunda = snapshot();
+
+        assertThat(trasSegunda).as("La segunda llamada no modifica nada (idempotencia)")
+                .isEqualTo(trasPrimera);
+        assertThat(store.findActiveMatch(new PlayerId("p-1"))).isEmpty();
+        assertThat(store.findActiveTicketOf(new PlayerId("p-1"))).isEmpty();
+        assertThat(store.findById(new TicketId("t-1"))).isEmpty();
+    }
+
+    private record Snapshot(boolean partidaActivaP1, boolean ticketActivoP1, boolean ticketT1) {
+    }
+
+    private Snapshot snapshot() {
+        return new Snapshot(
+                store.findActiveMatch(new PlayerId("p-1")).isPresent(),
+                store.findActiveTicketOf(new PlayerId("p-1")).isPresent(),
+                store.findById(new TicketId("t-1")).isPresent());
+    }
+
     // -- utilidades -----------------------------------------------------------
 
     protected Ticket ticket(String id, String jugador) {

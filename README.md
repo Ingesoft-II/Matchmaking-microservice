@@ -187,9 +187,47 @@ Secretos solo por variable de entorno (ver `.env.example`): `INTERNAL_TOKEN`, `R
 - **Arquitectura**: `HexagonalArchitectureTest` (ArchUnit).
 - **Integración** (`-Pintegration`): `RedisStoreIT` (dos hilos no emparejan el mismo ticket) y `RabbitBrokerClientIT` (Testcontainers).
 
+## Despliegue con Docker (B9)
+
+Imagen multistage (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), usuario no root, `ARG PORT=8082`
+y `HEALTHCHECK` contra `/actuator/health/readiness` con `start-period=30s` (CONTEXTO §C.9/§C.13).
+El workflow [`.github/workflows/docker.yml`](.github/workflows/docker.yml) publica la imagen en
+`ghcr.io/ingesoft-ii/matchmaking-microservice` con las etiquetas `sha-<corto>`, `latest` (solo `main`)
+y la versión; el compose de `Platform` fija la etiqueta y **no** publica puerto al host (salvo perfil
+`debug`).
+
+```bash
+# 1. Construir la imagen (perfil demo: StubServers en :9091/:9092, todo en memoria)
+docker build -t matchmaking-microservice:local .
+
+# 2. Arrancar y esperar el health check (readiness incluye el indicador matchmakingStore)
+docker run --rm -d --name mm -p 8082:8082 \
+  -e INTERNAL_TOKEN=dev-internal-token \
+  -e SPRING_PROFILES_ACTIVE=demo \
+  matchmaking-microservice:local
+
+# 3. Comprobar que el contenedor pasa a `healthy`
+docker inspect --format '{{.State.Health.Status}}' mm     # → healthy
+
+# 4. Criterio B9: diez jugadores simulados forman una partida
+for i in $(seq 1 10); do
+  curl -s -X POST http://localhost:8082/api/v1/matchmaking/tickets \
+    -H "Content-Type: application/json" -H "X-Player-Id: p-$i" \
+    -d "{\"members\":[\"p-$i\"],\"mode\":\"ARCADE\",\"region\":\"sa-east\",\"latencyMs\":38}"
+done
+curl -s -X POST http://localhost:8082/internal/v1/matchmaking/cycle -H "X-Internal-Token: dev-internal-token"
+# Los diez tickets quedan MATCHED con el mismo partidaId (consulta: GET /api/v1/matchmaking/tickets/{ticketId})
+
+docker stop mm
+```
+
+> El perfil `demo` no necesita infraestructura externa. Para el perfil `compose` (Redis + RabbitMQ
+> reales) usa las variables de [`.env.example`](.env.example) y el bloque del compose de `Platform`.
+
 ## Documentación adicional
 
-- `docs/CAMBIOS_AL_DISENO.md`: divergencias entre el código y los diagramas/nombres del glosario (CONTEXTO §5/§5.1), para actualizar el informe.
+- `docs/CAMBIOS_AL_CONTRATO.md`: divergencias entre el código y el **contrato común** (API, eventos, topología, datos, empaquetado); entrada para el PR en `Contracts` (hito B9).
+- `.env/CAMBIOS_AL_DISENO.md`: divergencias entre el código y los diagramas/nombres del glosario (CONTEXTO §5/§5.1), para actualizar el informe.
 - `postman/`: colección y entorno de Postman (rutas actuales del contrato; el ciclo interno requiere `X-Internal-Token`).
 - Plan y contratos (modo privado del equipo): `.env/P03-matchmaking.md` y `.env/01-CONTRATOS-COMUNES.md`.
 
