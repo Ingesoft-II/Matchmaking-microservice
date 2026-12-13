@@ -277,11 +277,9 @@ public class RedisStore implements MatchmakingStore, StoreHealth {
 
         if (redis instanceof SpringRedisClient cliente) {
             cliente.releasePartida(claves, List.of(partidaId.value(), String.valueOf(ttlPartidaMs / 1000)));
-        } else {
-            for (PlayerId jugador : aLiberar) {
-                redis.del(claveJugadorPartida(jugador));
-            }
-            redis.set(clavePartida(partidaId) + ":terminada", "1", Duration.ofMillis(ttlPartidaMs));
+        }
+        for (PlayerId jugador : aLiberar) {
+            redis.del(claveJugadorPartida(jugador));
         }
 
         for (PlayerId jugador : aLiberar) {

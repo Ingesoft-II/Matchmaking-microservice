@@ -209,6 +209,7 @@ class RedisStoreIT {
         store.releasePartida(new PartidaId("partida-x"), List.of(new PlayerId("p-1")));
 
         assertThat(store.findActiveMatch(new PlayerId("p-1"))).isEmpty();
+        assertThat(store.findActiveTicketOf(new PlayerId("p-1"))).isEmpty();
         assertThat(store.disponible()).isTrue();
     }
 
