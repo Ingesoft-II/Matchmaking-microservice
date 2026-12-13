@@ -31,44 +31,63 @@ class RatingPolicyFactoryTest {
     }
 
     @Test
-    @DisplayName("RANKED produce una RankedPolicy")
-    void rankedProduceRankedPolicy() {
-        RatingPolicy policy = RatingPolicyFactory.create(GameMode.RANKED, settings);
-        assertThat(policy).isInstanceOf(RankedPolicy.class);
+    @DisplayName("ConfigRatingPolicyFactory devuelve RankedPolicy para RANKED y ArcadePolicy para ARCADE")
+    void configDevuelveLaPoliticaCorrectaPorModo() {
+        RatingPolicyFactory factory = new ConfigRatingPolicyFactory(settings);
+        assertThat(factory.create(GameMode.RANKED)).isInstanceOf(RankedPolicy.class);
+        assertThat(factory.create(GameMode.ARCADE)).isInstanceOf(ArcadePolicy.class);
     }
 
     @Test
-    @DisplayName("ARCADE produce una ArcadePolicy")
-    void arcadeProduceArcadePolicy() {
-        RatingPolicy policy = RatingPolicyFactory.create(GameMode.ARCADE, settings);
-        assertThat(policy).isInstanceOf(ArcadePolicy.class);
+    @DisplayName("FixedRatingPolicyFactory devuelve RankedPolicy para RANKED y ArcadePolicy para ARCADE")
+    void fixedDevuelveLaPoliticaCorrectaPorModo() {
+        RatingPolicyFactory factory = new FixedRatingPolicyFactory();
+        assertThat(factory.create(GameMode.RANKED)).isInstanceOf(RankedPolicy.class);
+        assertThat(factory.create(GameMode.ARCADE)).isInstanceOf(ArcadePolicy.class);
     }
 
     @Test
-    @DisplayName("La política creada usa exactamente los parámetros dados, no valores fijos")
+    @DisplayName("ConfigRatingPolicyFactory usa exactamente los parámetros dados, no valores fijos")
     void laPoliticaCreadaUsaLosParametrosDados() {
         PolicySettings estrictos = new PolicySettings(
                 new PolicySettings.RankedSettings(10, 0.0),
                 new PolicySettings.ArcadeSettings(50));
+        RatingPolicyFactory factory = new ConfigRatingPolicyFactory(estrictos);
 
         Ticket a = ticket("t-1", 1500, 38);
-        RatingPolicy ranked = RatingPolicyFactory.create(GameMode.RANKED, estrictos);
+        RatingPolicy ranked = factory.create(GameMode.RANKED);
         assertThat(ranked.canMatch(a, ticket("t-2", 1510, 38), 0)).isTrue();  // Δ = 10 (frontera)
         assertThat(ranked.canMatch(a, ticket("t-2", 1511, 38), 0)).isFalse(); // Δ = 11 > 10
         assertThat(ranked.canMatch(a, ticket("t-2", 1511, 38), 100)).isFalse(); // crecimiento 0
 
-        RatingPolicy arcade = RatingPolicyFactory.create(GameMode.ARCADE, estrictos);
+        RatingPolicy arcade = factory.create(GameMode.ARCADE);
         assertThat(arcade.canMatch(a, ticket("t-3", 1500, 50), 0)).isTrue();   // latencia 50 (frontera)
         assertThat(arcade.canMatch(a, ticket("t-3", 1500, 51), 0)).isFalse();  // latencia 51 > 50
     }
 
     @Test
-    @DisplayName("create valida sus argumentos")
-    void createValidaSusArgumentos() {
-        assertThatThrownBy(() -> RatingPolicyFactory.create(null, settings))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> RatingPolicyFactory.create(GameMode.RANKED, null))
-                .isInstanceOf(IllegalArgumentException.class);
+    @DisplayName("FixedRatingPolicyFactory usa los valores fijos del CONTEXTO §15")
+    void fixedUsaValoresFijos() {
+        RatingPolicyFactory factory = new FixedRatingPolicyFactory();
+
+        Ticket a = ticket("t-1", 1500, 38);
+        RatingPolicy ranked = factory.create(GameMode.RANKED);
+        assertThat(ranked.canMatch(a, ticket("t-2", 1600, 38), 0)).isTrue();  // Δ = 100 (frontera base-gap 100)
+        assertThat(ranked.canMatch(a, ticket("t-2", 1601, 38), 0)).isFalse(); // Δ = 101 > 100
+
+        RatingPolicy arcade = factory.create(GameMode.ARCADE);
+        assertThat(arcade.canMatch(a, ticket("t-3", 1500, 120), 0)).isTrue();   // latencia 120 (frontera)
+        assertThat(arcade.canMatch(a, ticket("t-3", 1500, 121), 0)).isFalse();  // latencia 121 > 120
+    }
+
+    @Test
+    @DisplayName("Las fábricas validan el modo y los parámetros")
+    void lasFabricasValidanSusArgumentos() {
+        RatingPolicyFactory config = new ConfigRatingPolicyFactory(settings);
+        RatingPolicyFactory fixed = new FixedRatingPolicyFactory();
+        assertThatThrownBy(() -> config.create(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> fixed.create(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ConfigRatingPolicyFactory(null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

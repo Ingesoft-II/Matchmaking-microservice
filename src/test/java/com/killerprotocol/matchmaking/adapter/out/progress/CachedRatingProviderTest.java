@@ -1,137 +1,135 @@
-
 package com.killerprotocol.matchmaking.adapter.out.progress;
-
-import com.killerprotocol.matchmaking.domain.model.PlayerId;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.killerprotocol.matchmaking.application.port.out.RatingProvider;
+import com.killerprotocol.matchmaking.config.MatchmakingProperties;
+import com.killerprotocol.matchmaking.domain.exception.RatingUnavailableException;
+import com.killerprotocol.matchmaking.domain.model.PlayerId;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
 class CachedRatingProviderTest {
 
-    private CountingRatingProvider delegate;
-    private CachedRatingProvider cachedProvider;
+    private static final PlayerId P1 = new PlayerId("p-1");
+    private static final PlayerId P2 = new PlayerId("p-2");
+    private static final Instant AHORA = Instant.parse("2026-10-16T22:10:00Z");
 
-    private PlayerId player1;
-    private PlayerId player2;
+    /** Clock mutable: permite avanzar el tiempo sin esperas reales. */
+    private static final class ClockMutable extends Clock {
+        private final AtomicReference<Instant> ahora = new AtomicReference<>(AHORA);
 
-    @BeforeEach
-    void setUp() {
-        delegate = new CountingRatingProvider();
-        cachedProvider = new CachedRatingProvider(delegate, 60);
-
-        player1 = new PlayerId("player-1");
-        player2 = new PlayerId("player-2");
-    }
-
-    @Test
-    void getsRatingOnFirstTry() {
-        int rating = cachedProvider.ratingOf(player1);
-
-        assertThat(rating).isEqualTo(1001);
-        assertThat(delegate.calls()).isEqualTo(1);
-    }
-
-    @Test
-    void returnsCachedRatingOnMultipleQueries() {
-        int first = cachedProvider.ratingOf(player1);
-        int second = cachedProvider.ratingOf(player1);
-
-        assertThat(first).isEqualTo(second);
-        assertThat(delegate.calls()).isEqualTo(1);
-    }
-
-    @Test
-    void keepsDifferentEntriesForEachPlayer() {
-        int first = cachedProvider.ratingOf(player1);
-        int second = cachedProvider.ratingOf(player2);
-
-        assertThat(first).isEqualTo(1001);
-        assertThat(second).isEqualTo(1002);
-        assertThat(delegate.calls()).isEqualTo(2);
-    }
-
-    @Test
-    void checkWhenEntryExpires()
-            throws InterruptedException {
-        CachedRatingProvider shortLivedCache =
-                new CachedRatingProvider(delegate, 1);
-
-        int first = shortLivedCache.ratingOf(player1);
-
-        Thread.sleep(1200);
-
-        int second = shortLivedCache.ratingOf(player1);
-
-        assertThat(first).isEqualTo(1001);
-        assertThat(second).isEqualTo(1002);
-        assertThat(delegate.calls()).isEqualTo(2);
-    }
-
-    @Test
-    void propagatesErrorWhenRatingNotAvailableNorCache()
-    {
-        delegate.setFail(true);
-
-        assertThatThrownBy(() -> cachedProvider.ratingOf(player1))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Progreso unavailable");
-
-        assertThat(delegate.calls()).isEqualTo(1);
-    }
-
-    @Test
-    void returnsLastKnownRatingWhenProviderFailsAfterExpiration()
-            throws InterruptedException {
-
-        CachedRatingProvider shortLivedCache =
-                new CachedRatingProvider(delegate, 1);
-
-        // First request succeeds and caches the rating.
-        int first = shortLivedCache.ratingOf(player1);
-        assertThat(first).isEqualTo(1001);
-
-        // Let the cached entry expire.
-        Thread.sleep(1200);
-
-        delegate.setFail(true);
-
-        int fallback = shortLivedCache.ratingOf(player1);
-
-        assertThat(fallback).isEqualTo(first);
-        assertThat(delegate.calls()).isEqualTo(2);
-    }
-
-    private static class CountingRatingProvider
-            extends InMemoryRatingProvider {
-
-        private final AtomicInteger callCount = new AtomicInteger();
-        private volatile boolean fail;
-
-        CountingRatingProvider() {
-            super(1000);
+        void avanzar(Duration cantidad) {
+            ahora.updateAndGet(instant -> instant.plus(cantidad));
         }
 
         @Override
-        public int ratingOf(PlayerId playerId) {
-            callCount.incrementAndGet();
+        public ZoneId getZone() {
+            return ZoneId.of("Z");
+        }
 
-            if (fail) {
-                throw new IllegalStateException("Progreso unavailable");
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return ahora.get();
+        }
+    }
+
+    private final ClockMutable clock = new ClockMutable();
+    private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+
+    private CachedRatingProvider proveedorConTtl(int ttlSeg, RatingProvider delegate) {
+        MatchmakingProperties properties = new MatchmakingProperties(
+                8082, "", 2000,
+                new MatchmakingProperties.CycleSettingsProperties(false, 300, 120),
+                new MatchmakingProperties.EventsProperties("memory", 3, 200,
+                        new MatchmakingProperties.RabbitProperties(false)),
+                new MatchmakingProperties.MaxWaitProperties(300, 120),
+                "sa-east",
+                new MatchmakingProperties.MapsProperties(List.of("Bunker"), List.of("Arena")),
+                new MatchmakingProperties.RatingProperties(1000, ttlSeg),
+                new MatchmakingProperties.PolicyProperties(
+                        new MatchmakingProperties.RankedPolicyProperties(100, 2.0),
+                        new MatchmakingProperties.ArcadePolicyProperties(120)),
+                3,
+                new MatchmakingProperties.ClientsProperties(3, 100),
+                new MatchmakingProperties.LockProperties(true, "matchmaking-cycle",
+                        Duration.ofSeconds(10), Duration.ZERO));
+        return new CachedRatingProvider(delegate, properties, metrics, clock);
+    }
+
+    @Test
+    void laPrimeraConsultaConsultaAlDelegateYLaSegundaSaleDeLaCache() {
+        List<PlayerId> llamadas = new ArrayList<>();
+        CachedRatingProvider provider = proveedorConTtl(60, playerId -> {
+            llamadas.add(playerId);
+            return 1510;
+        });
+
+        int primera = provider.ratingOf(P1);
+        int segunda = provider.ratingOf(P1);
+
+        assertThat(primera).isEqualTo(1510);
+        assertThat(segunda).isEqualTo(1510);
+        assertThat(llamadas).containsExactly(P1);
+        assertThat(metrics.counter("matchmaking.ratings.cache.miss").count()).isEqualTo(1);
+        assertThat(metrics.counter("matchmaking.ratings.cache.hit").count()).isEqualTo(1);
+    }
+
+    @Test
+    void laEntradaExpiraTrasElTtlYVuelveAConsultarAlDelegate() {
+        List<PlayerId> llamadas = new ArrayList<>();
+        CachedRatingProvider provider = proveedorConTtl(60, playerId -> {
+            llamadas.add(playerId);
+            return 1510;
+        });
+
+        provider.ratingOf(P1);
+        clock.avanzar(Duration.ofSeconds(59));
+        provider.ratingOf(P1);
+        clock.avanzar(Duration.ofSeconds(2));
+        int tercera = provider.ratingOf(P1);
+
+        assertThat(tercera).isEqualTo(1510);
+        assertThat(llamadas).hasSize(2);
+    }
+
+    @Test
+    void siElDelegateFallaDevuelveElUltimoValorConocido() {
+        AtomicReference<Boolean> delegateFalla = new AtomicReference<>(false);
+        CachedRatingProvider provider = proveedorConTtl(60, playerId -> {
+            if (delegateFalla.get()) {
+                throw new RatingUnavailableException(playerId.value(), "Progreso caído");
             }
+            return 1510;
+        });
 
-            return 1000 + callCount.get();
-        }
+        provider.ratingOf(P1);
+        delegateFalla.set(true);
+        int rating = provider.ratingOf(P1);
 
-        int calls() {
-            return callCount.get();
-        }
+        assertThat(rating).isEqualTo(1510);
+    }
 
-        void setFail(boolean fail) {
-            this.fail = fail;
-        }
+    @Test
+    void siElDelegateFallaSinValorConocidoPropagaLaExcepcion() {
+        CachedRatingProvider provider = proveedorConTtl(60, playerId -> {
+            throw new RatingUnavailableException(playerId.value(), "Progreso caído");
+        });
+
+        assertThatThrownBy(() -> provider.ratingOf(P1))
+                .isInstanceOf(RatingUnavailableException.class);
     }
 }

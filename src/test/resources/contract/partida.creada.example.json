@@ -1,0 +1,20 @@
+{
+  "eventId": "e-2",
+  "occurredAt": "2026-11-25T19:12:02Z",
+  "version": 1,
+  "partidaId": "m-77",
+  "mode": "RANKED",
+  "map": "Bunker",
+  "region": "sa-east",
+  "server": {
+    "serverId": "gs-12",
+    "host": "10.0.3.12",
+    "port": 27015
+  },
+  "teamA": [
+    { "playerId": "p-1", "rating": 1510 }
+  ],
+  "teamB": [
+    { "playerId": "p-6", "rating": 1498 }
+  ]
+}

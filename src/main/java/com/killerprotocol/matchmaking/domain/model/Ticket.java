@@ -71,6 +71,22 @@ public class Ticket {
         this.rating = nuevoRating;
     }
 
+    public static Ticket fromStored(TicketId id, Party party, GameMode mode, String region,
+                                    int latencyMs, Instant createdAt, Integer rating,
+                                    TicketState estado, PartidaId partidaId, long version) {
+        Ticket ticket = new Ticket(id, party, mode, region, latencyMs, createdAt);
+        ticket.rating = rating;
+        ticket.estado = estado;
+        ticket.partidaId = partidaId;
+        ticket.version = version;
+        return ticket;
+    }
+
+    public Ticket versionIncrementada() {
+        return fromStored(id, party, mode, region, latencyMs, createdAt, rating, estado, partidaId,
+                version + 1);
+    }
+
     public long waitedSec(Instant now) {
         return Duration.between(createdAt, now).toSeconds();
     }
