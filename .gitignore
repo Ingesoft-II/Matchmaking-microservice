@@ -11,6 +11,9 @@ release.properties
 
 # ---------- Entorno ----------
 env.properties
+.env
+.env.*
+!.env.example
 .env/
 
 # ---------- IDE: VS Code ----------

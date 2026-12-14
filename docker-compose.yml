@@ -19,13 +19,13 @@ name: matchmaking
 
 x-service: &service
   env_file:
-    - path: env.properties
+    - path: .env
       required: true
-  image: ${GHCR_IMAGE:-ghcr.io/ingesoft-ii/matchmaking-microservice}:${GHCR_TAG:-0.0.1-SNAPSHOT}
+  image: matchmaking-microservice:local
   build:
     context: .
     dockerfile: Dockerfile
-  pull_policy: ${COMPOSE_PULL_POLICY:-missing}
+  pull_policy: build
 
 services:
   # ---------------------------------------------------------------------------
@@ -53,8 +53,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 40s
-    profiles:
-      - compose
 
   redis:
     image: redis:7-alpine
@@ -73,8 +71,6 @@ services:
       retries: 5
       start_period: 10s
     command: redis-server --appendonly yes
-    profiles:
-      - compose
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
@@ -96,8 +92,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
-    profiles:
-      - compose
 
   matchmaking-demo:
     <<: *service

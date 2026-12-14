@@ -28,16 +28,16 @@ mvnw.cmd spring-boot:run        # Windows
 mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-### c) Docker con imagen versionada (GHCR)
+### c) Docker Compose desde el código local
 
 ```bash
-cp env.properties.example env.properties    # edita INTERNAL_TOKEN
-docker compose pull && docker compose up -d
+cp .env.example .env                         # PowerShell: Copy-Item .env.example .env
+docker compose up --build
 ```
 
-> [`docker-compose.yml`](docker-compose.yml) activa cada servicio mediante perfiles de
-> Compose; el stack completo se levanta con `--profile compose` y el modo demo con
-> `--profile demo` (ver [`docs/despliegue.md`](docs/despliegue.md)).
+Esto inicia el backend, Redis y RabbitMQ. El cliente se ejecuta por separado y debe apuntar
+a `http://localhost:8082`. Para instrucciones, configuración y verificación desde un clon
+limpio, consulta [`docs/despliegue.md`](docs/despliegue.md).
 
 ## Puertos y credenciales de desarrollo
 
