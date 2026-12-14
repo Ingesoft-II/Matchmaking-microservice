@@ -1,6 +1,6 @@
 # Despliegue local con Docker
 
-Esta guía documenta los incisos 2(a)–2(d) del laboratorio. Docker Desktop debe estar
+Esta guía documenta los incisos 2(a)–2(d) de la guia prototipo final. Docker Desktop debe estar
 instalado y en ejecución. El stack local contiene el backend Matchmaking, Redis como
 almacén de tickets/estado y RabbitMQ como broker de eventos. Redis es el almacén de datos
 persistente de este microservicio; RabbitMQ no es una base de datos.
