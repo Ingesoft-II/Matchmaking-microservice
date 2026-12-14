@@ -4,7 +4,7 @@
 
 ## Producto
 
-Killer Protocol es un videojuego multijugador cuyo flujo principal permite autenticar a
+Killer Protocol es un servicio de emparejamiento multijugador cuyo flujo principal permite autenticar a
 un jugador, verificar su cuenta por correo y encontrar una partida rápida. Este repositorio
 contiene el microservicio **Matchmaking**: recibe tickets de jugadores o grupos, los pone
 en cola, forma partidas de diez jugadores en dos equipos de cinco y publica eventos de
@@ -31,7 +31,7 @@ través del Gateway.
 | RF_02 | Recibir un código de verificación por correo | Implementada | Accounts |
 | RF_03 | Entrar a la cola de partidas rápidas | Implementada | Matchmaking |
 | RF_04 | Emparejar diez jugadores en una partida 5v5 | Implementada | Matchmaking |
-| RF_05 | Actualizar el rating | Pendiente | Progreso |
+| RF_05 | Actualizar el rating | Implementada | Accounts |
 | RF_06 | Comprar ítems | Pendiente | Tienda/Client |
 | RF_07 | Equipar ítems | Pendiente | Inventario/Client |
 | RF_08 | Consultar el historial de partidas | Pendiente | Historial |
@@ -59,10 +59,7 @@ dos roles de usuario distintos.
 ## Capturas del flujo principal
 
 Agregar aquí capturas tomadas del cliente que muestren, en orden, el login con Google, la
-verificación por correo, la entrada a la cola y la partida encontrada 5v5. Las capturas no
-están incluidas todavía en este repositorio. Guárdalas, por ejemplo, en `docs/capturas/` y
-añade cada imagen con Markdown cuando estén disponibles. No incluyas tokens, códigos
-reales, correos personales ni otros secretos.
+verificación por correo, la entrada a la cola y la partida encontrada 5v5.
 
 ## Arquitectura y contenedores
 
